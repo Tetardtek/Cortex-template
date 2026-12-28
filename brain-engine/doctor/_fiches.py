@@ -34,6 +34,8 @@ récit (« Corrigé au passage, sans item », après une fiche close). Un titre
 
     ✅, ou le titre barré (`~~**`)    livré — `- ~~**[AB-3] …**~~ ✅` a la coche APRÈS
     ⏸️                               en pause
+    ◆                                un MANDAT — ni ouvert, ni livré : la fiche numéro 0
+                                     d'un projet dit qui tient quoi, elle ne se livre jamais
     🔒, 🔴                            des QUALIFICATIFS : la fiche reste ouverte
 
 Une marque qui attire l'œil de l'humain aveugle la machine quand elle se glisse
@@ -83,7 +85,7 @@ ENTREE = motif_entree("MY")
 SECTION = re.compile(r"^#{1,2} ")
 PUCE = re.compile(r"^- ")
 FICHE_ECLATEE = motif_fiche_eclatee("MY")
-# Un identifiant de fiche, quel que soit le projet : `AB-12`, `DC-90`, `SO-7`.
+# Un identifiant de fiche, quel que soit le projet : `AB-12`, `CD-90`, `XY-7`.
 CLE = re.compile(r"^[A-Z][A-Z0-9]*-\d+$")
 BARRE = re.compile(r"^- (?:\S+ ){0,2}~~\*\*")
 QUALIFICATIFS = ("🔒", "🔴")
@@ -91,6 +93,11 @@ QUALIFICATIFS = ("🔒", "🔴")
 
 class Illisible(Exception):
     """La source manque ou se contredit : rien n'est mesuré, et il faut le dire."""
+
+
+# Un mandat n'est pas du travail : il ne compte ni ouvert ni livré, et n'a pas d'issue. Un par projet
+# au plus : sa fiche numéro 0, ET marquée.
+MANDAT = "◆"
 
 
 @dataclass(frozen=True)
@@ -110,7 +117,11 @@ class Entree:
 
     @property
     def etat(self) -> str | None:
-        """`livré`, `pause`, ou None si l'entrée n'en déclare aucun."""
+        """`mandat`, `livré`, `pause`, ou None si l'entrée n'en déclare aucun."""
+        # Les DEUX : la marque, et le numéro 0. Un « ◆ » glissé dans le titre d'une fiche ordinaire
+        # ne la sort pas du décompte en silence ; un numéro 0 sans marque reste une fiche (un jalon).
+        if MANDAT in self.tete and self.cle.endswith("-0"):
+            return "mandat"
         if "✅" in self.tete or BARRE.match(self.tete):
             return "livré"
         if "⏸" in self.tete:

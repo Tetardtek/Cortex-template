@@ -108,7 +108,7 @@ PATH_SCOPES = [
     # alors que `NIVEAUX.yml` le déclare `donnee`, « appartient à l'utilisateur,
     # ne se distribue jamais ». Mesuré le 05/09.
     #
-    # Il porte `etf-finance/`, `montages-patrimoniaux/`, `genealogie-france/`.
+    # Ce qu'on y apprend est personnel.
     # `satellite` le garde lisible par `owner` et par le rôle `mcp` — l'usage
     # quotidien ne change pas — et le retire au rôle `public`.
     ('learning/',             'satellite'),
@@ -360,14 +360,13 @@ EXCLUDE_PATTERNS = [
     '.git/',
     'node_modules/',
     '.venv/',
-    'venv-',            # venvs de prototypage (venv-kokoro, venv-piper…)
+    'venv-',            # venvs de prototypage (venv-essai…)
     'site-packages/',
     '__pycache__/',
     # Outils tiers decompresses. `learning/` est zone kernel :
-    # toujours indexee, jamais perimee. Un Ghidra et un JDK deposes dans
-    # `learning/retro-ingenierie/lab/tools/` y pesaient 987 chunks sur
-    # 7 899, dont 283 pour le seul ChangeHistory.md et 210 de notices de
-    # licence. Le corpus etait defini par des chemins, pas par une
+    # toujours indexee, jamais perimee. Des outils deposes dans un
+    # `learning/<sujet>/lab/tools/` y pesaient un huitieme du corpus, en
+    # journaux de versions et notices de licence. Le corpus etait defini par des chemins, pas par une
     # provenance — personne n'avait decide de les indexer.
     '/lab/tools/',
 ]

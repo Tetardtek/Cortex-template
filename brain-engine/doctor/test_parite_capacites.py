@@ -65,6 +65,23 @@ capacites:
 """
 
 
+PAR_REFERENCE = """
+def _lit_la_posture():
+    subprocess.run(['x'])
+@app.post('/poste')
+async def p():
+    await asyncio.to_thread(_lit_la_posture)
+"""
+
+POSTE = """  poste:
+    nature: instance
+    brique: ~
+    http: ["POST /poste"]
+    mecanisme_http: {}
+    mcp: ~
+"""
+
+
 def faux_brain(racine: Path, serveur: str, mcp: str) -> Path:
     brain = racine / "brain"
     (brain / "brain-engine").mkdir(parents=True)
@@ -150,6 +167,45 @@ CAS = [
     ("un verbe HTTP que le banc ne sait pas lire",
      SERVEUR + "\n@app.head('/sonde')\ndef s(): ...\n", MCP, CONTRAT_JUSTE,
      True, "inconnu(s) du banc"),
+
+    # ── Les cinq cas ajoutes le 24/12 : trois defauts de LECTURE du serveur ───
+    #
+    # Releves en rattrapant le contrat (une session de relecture) : six capacites
+    # rouges, dont AUCUNE n'etait un ecart du moteur. L'instrument (1) ne suivait
+    # pas une fonction passee par reference, (2) prenait un appel de methode pour
+    # la fonction du module qui porte ce nom, (3) lisait `encode` et `count` de
+    # n'importe quelle valeur comme le modele et la base.
+
+    ("une fonction passee par reference (to_thread) lance un sous-processus, non declare",
+     SERVEUR + PAR_REFERENCE, MCP, CONTRAT_JUSTE + POSTE.format("~"),
+     True, "déclaré(s) à tort"),
+
+    ("… le meme, declare — ne doit PAS rougir",
+     SERVEUR + PAR_REFERENCE, MCP, CONTRAT_JUSTE + POSTE.format("[sousproc]"), False, None),
+
+    ("un appel de METHODE homonyme d'une fonction du module — ne doit PAS rougir",
+     SERVEUR + """
+def search():
+    run_single_query(q)
+@app.post('/poste')
+def p():
+    _MOTIF.search('x')
+""", MCP, CONTRAT_JUSTE + POSTE.format("~"), False, None),
+
+    ("`encode` et `count` sur une valeur quelconque — ne doit PAS rougir",
+     SERVEUR + """
+@app.post('/poste')
+def p():
+    (quand + 'x').encode()
+    lu().count(b'x')
+""", MCP, CONTRAT_JUSTE + POSTE.format("~"), False, None),
+
+    ("… mais `count` porte par un nom reste la BASE : non declare, il rougit",
+     SERVEUR + """
+@app.post('/poste')
+def p():
+    brain_db.count('claims')
+""", MCP, CONTRAT_JUSTE + POSTE.format("~"), True, "déclaré(s) à tort"),
 ]
 
 
@@ -175,7 +231,8 @@ def main() -> int:
         print(f"❌ {echecs} cas sur {len(CAS)} — le controle ne fait pas ce qu'il dit")
         return 1
     print(f"✅ {len(CAS)} cas — il refuse les six derives, laisse passer "
-          f"l'asymetrie DECLAREE, et se plaint d'un verbe qu'il ne sait pas lire")
+          f"l'asymetrie DECLAREE, se plaint d'un verbe qu'il ne sait pas lire, "
+          f"et lit le serveur sans homonymie")
     return 0
 
 

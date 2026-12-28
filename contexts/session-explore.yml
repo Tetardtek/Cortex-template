@@ -67,7 +67,7 @@ L1:
   #
   # Ce qui le tient a jour : `brain doctor`, controle « l etat annonce vs la
   # forge ». Un index que rien ne verifie ne ferait que deplacer le defaut.
-  - handoffs/LATEST.md              # la carte des chantiers — detail au bout des liens
+  - handoffs/LATEST.md              # s'il existe (un brain neuf n'en a pas encore) : la carte des chantiers
   # cap servi par brain_focus() MCP — plus de lecture fichier directe
   # focus.md genere depuis Dolt via API /focus — plus de fichier statique
   - agents/coach.md                 # coach complet — mentorat, bilan, structure

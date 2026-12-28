@@ -45,9 +45,8 @@ Le premier jet prenait `git log -1 -- projets/X.md`. **Mesure faite avant
 d'ecrire une ligne d'outil** : 20 fiches sur 23 paraissaient a jour grace au
 meme commit.
 
-    f5a2f71  2026-09-03   21 fiches   « le fichier fait foi, la table devient
-                                        un cache regenere »
-    b6033ab  2026-09-03   15 fiches   « `status:` redevient un etat »
+    1111111   21 fiches   un frontmatter reecrit en masse
+    2222222   15 fiches   un champ renomme partout
 
 Ces deux-la ont reecrit des frontmatters en masse. Ils n'ont rien dit de
 l'etat d'aucun projet, et ils rajeunissaient tout le monde d'un coup. Le
@@ -97,8 +96,8 @@ n'a pas de date d'ecriture d'etat. Elle est declaree non mesurable — pas
                               une fusion. Une fiche modifiee uniquement dans
                               une resolution de conflit serait donc invisible.
                               Portee mesuree le 23/09 : **une seule fusion
-                              touche `projets/` dans tout l'historique**
-                              (`a8f73b9`), et elle ne liste rien — le travail
+                              touche `projets/` dans tout l'historique**,
+                             et elle ne liste rien — le travail
                               arrive par les commits d'origine, qui sont vus.
                               Non corrige a dessein : developper les fusions
                               ferait compter toute la branche d'un coup, donc
@@ -757,7 +756,7 @@ def _ancienne_resolution(cible: str, racines: list[Path]) -> Path | None:
 def epreuve_du_parcours() -> None:
     """Le parcours du disque. Les trois dépôts qui échappaient.
 
-    Chaque cas est copié sur un vrai chemin de cette machine, mesuré le 26/09 :
+    Trois formes de chemin :
 
         mon-outil         ~/Dev/mon-outil                        hors des racines
         mon-bot  ~/Dev/Brain/mon-bot           satellite DU brain

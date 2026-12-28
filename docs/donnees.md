@@ -34,7 +34,7 @@ remplit en travaillant.
 
 ## Ce qu'elle contient
 
-**Tables (19)** — `agents`, `chantiers`, `claims`, `claims_archive`, `decisions`, `embedding_hits`, `embeddings`, `handoffs`, `handoffs_archive`, `intention_edges`, `intention_sessions`, `intention_tags`, `intentions`, `locks`, `projects`, `sessions`, `sessions_archive`, `signals`, `signals_archive`
+**Tables (38)** — `agents`, `chantiers`, `claim_fermetures`, `claims`, `claims_archive`, `decisions`, `demandes`, `embedding_hits`, `embeddings`, `epingles`, `file_activites`, `file_entrees`, `file_executants`, `file_invitations`, `file_propositions`, `gardes`, `handoffs`, `handoffs_archive`, `intention_edges`, `intention_sessions`, `intention_tags`, `intentions`, `locks`, `projects`, `questions`, `questions_brouillons`, `questions_brouillons_invitations`, `questions_brouillons_notes`, `questions_brouillons_remplacements`, `questions_brouillons_versions`, `questions_formulaires`, `questions_poses`, `sessions`, `sessions_archive`, `signal_cles`, `signal_etats`, `signals`, `signals_archive`
 
 **Vues (5)** — `v_open_claims`, `v_stale_claims`, `v_active_locks`, `v_cold_start_kpi`, `v_metabolism_`
 

@@ -8,7 +8,7 @@ ordre: 1
 # Démarrer — du fork au premier `brain boot`
 
 > Ce que fait l'installation, étape par étape, et ce qu'elle touche sur ta
-> machine. Kernel v3.6.8.
+> machine. Kernel v3.8.2.
 
 ---
 
@@ -16,7 +16,11 @@ ordre: 1
 
 - **git**
 - **Python ≥ 3.12** avec son module `venv` (sur Debian : le paquet `python3-venv`)
-- **Node.js ^20.19 ou ≥ 22.12**, avec npm — le dashboard (vite 8) ne se construit pas avant
+- **Node.js ^20.19 ou ≥ 22.12**, avec npm — le dashboard (vite 8) ne se construit pas avant.
+  Le Node des dépôts de ta distribution peut être trop ancien (Ubuntu 24.04 livre le 18) :
+  `nvm install --lts` en pose un récent. S'il refuse de démarrer faute de `libatomic.so.1`
+  (vu sur Ubuntu 24.04 sous WSL) : `sudo apt install libatomic1` — `brain init --verifier`
+  le dit
 - **Claude Code** — `npm install -g @anthropic-ai/claude-code`
 - **systemd en session utilisateur**, pour que le brain démarre tout seul. Sans
   lui : `--sans-service`, et tu le démarres à la main — `bash scripts/brain-engine.sh
@@ -80,8 +84,8 @@ Ses 13 étapes :
 | Étape | Ce qu'elle fait |
 |---|---|
 | 1. Satellites | crée les dossiers de tes données s'ils manquent — `profil/`, `projets/`, `handoffs/`, `workspace/`, `todo/`… et `instance/agents/` pour tes surcharges ; ton dépôt les ignore. Rien n'est cloné, sauf si ton brain déclare ses dépôts dans `satellites.yml` : ils se clonent alors à l'étape 3 |
-| 2. CLAUDE.md | **écrit `~/.claude/CLAUDE.md`** depuis `profil/CLAUDE.md.example`, s'il n'existe pas. S'il existe et diffère, il n'y touche pas : le modèle est posé à côté, en `CLAUDE.md.modele`. Relie aussi la skill `brain` dans `~/.claude/skills/brain` (jamais par-dessus un dossier existant, ni vers un autre brain), et branche la **statusline du brain** dans `~/.claude/settings.json` — le claim de la session, son scope et son âge, la branche, le modèle, le contexte — **seulement s'il n'y a pas de statusline** : une statusline à toi reste, et init te donne la ligne à poser. |
-| 3. Configuration | crée `brain-compose.local.yml` (ta machine) — ton instance y déclare `noyau: lecture` : ton `noyau/` se lit, tes retouches vont dans `instance/` —, remplit `PATHS.md` — tes projets y sont attendus à côté du brain, sauf `PROJECTS_ROOT=<dossier>` —, et `focus.md` : le dossier, la date, le nom de ton instance ; ses projets d'exemple s'en vont (« aucun projet »). Ce que tu y as écrit reste |
+| 2. CLAUDE.md | **écrit `~/.claude/CLAUDE.md`** depuis `profil/CLAUDE.md.example`, s'il n'existe pas. S'il existe et diffère, il n'y touche pas : le modèle est posé à côté, en `CLAUDE.md.modele`. Relie aussi la skill `brain` dans `~/.claude/skills/brain` (jamais par-dessus un dossier existant, ni vers un autre brain), et branche la **statusline du brain** dans `~/.claude/settings.json` — le claim de la session, son scope et son âge, la branche, le modèle, le contexte — **seulement s'il n'y a pas de statusline** : une statusline à toi reste, et init te donne la ligne à poser. Pose enfin `profil/forge-locale.md` s'il manque : un modèle à remplir, pour ce qui n'est vrai que chez toi (ta forge, tes machines, tes outils) |
+| 3. Configuration | crée `brain-compose.local.yml` (ta machine, nommée d'après son nom d'hôte — `BRAIN_MACHINE=<nom>` devant la commande en choisit un autre ; ton instance s'adresse par `<brain>@<machine>`) — ton instance y déclare `noyau: lecture` : ton `noyau/` se lit, tes retouches vont dans `instance/` —, remplit `PATHS.md` — tes projets y sont attendus à côté du brain, sauf `PROJECTS_ROOT=<dossier>` —, et `focus.md` : le dossier, la date, le nom de ton instance ; ses projets d'exemple s'en vont (« aucun projet »). Ce que tu y as écrit reste |
 | 4. MYSECRETS | vérifie le fichier de tes secrets — le brain fonctionne sans —, tait **`brain-secrets/` en entier** dans ton `.gitignore` (un brain déjà installé reçoit la ligne, rien d'autre ne change) et pose son inventaire vide, `brain-secrets/secrets.yml`, s'il manque — sauf quand `satellites.yml` déclare ce dossier comme satellite : c'est lui qui le porte |
 | 5. Outils | vérifie Claude Code, Node et Python |
 | 6. brain-engine | crée `brain-engine/.venv` et y installe les dépendances |
@@ -91,7 +95,7 @@ Ses 13 étapes :
 | 10. La recherche | **vérifie** Ollama et son modèle, et dit ce qui manque — rien n'est installé ; `scripts/ollama-setup.sh` tire le modèle et indexe |
 | 11. Les hooks git | installe les hooks du brain dans `.git/hooks` : le claim d'une session reste en vie, la base suit les handoffs, et **un commit doit porter un type déclaré dans `KERNEL.md`** (`feat:`, `fix:`, `todo:`…) — un message libre est refusé, en le disant |
 | 12. La vue des agents | construit `agents/` : des liens vers `noyau/agents/`, ou vers `instance/agents/` quand tu surcharges un agent (`brain vue --construire`) |
-| 13. Les gardes de Claude Code | ajoute à `.claude/settings.json` deux hooks. Le **garde de lecture** interdit à tout **sous-agent** de Claude Code (le worker de l'autonomie, un Explore…) de lire le personnel — `zone_personal` et `zone_aucune` de `NIVEAUX.yml` ; ta session lit librement. Le **garde des commandes** refuse, au moment où ils partent, cinq gestes qui ont chacun coûté un incident : `git add -A` dans le brain, ton fichier de secrets exécuté par le shell, `rm` par motif dans `workspace/scratch/`, une recherche qui ne suit pas les liens d'une vue, `sed -i` sur un lien. Chacun n'ajoute que son entrée : tes réglages et tes hooks restent. `brain maj` les pose aussi sur un fork déjà installé |
+| 13. Les réglages de Claude Code | ajoute à `.claude/settings.json` trois hooks du brain. Le **garde de lecture** interdit à tout **sous-agent** de Claude Code (le worker de l'autonomie, un Explore…) de lire le personnel — `zone_personal` et `zone_aucune` de `NIVEAUX.yml` ; ta session lit librement. Le **garde des commandes** refuse, au moment où ils partent, cinq gestes qui ont chacun coûté un incident : `git add -A` dans le brain, ton fichier de secrets exécuté par le shell, `rm` par motif dans `workspace/scratch/`, une recherche qui ne suit pas les liens d'une vue, `sed -i` sur un lien. Le **briefing du boot** (`SessionStart`) calcule l'état du brain à l'ouverture d'une session, avant ton premier message — pour le vérifier ou le reposer : `python3 scripts/briefing.py --etat-du-hook`, `--brancher`. Chacun n'ajoute que son entrée : tes réglages et tes hooks restent. `brain maj` les pose aussi sur un fork déjà installé |
 
 > **L'étape 2 ne remplace pas un `~/.claude/CLAUDE.md` qui existe déjà.** S'il
 > diffère du modèle, elle pose le modèle à côté (`~/.claude/CLAUDE.md.modele`) :
@@ -101,14 +105,15 @@ Ses 13 étapes :
 
 > Ton fork est à toi : le setup laisse le push vers `origin` ouvert. Il ne le
 > verrouille (`write_mode: readonly_kernel`) que sur une machine de plus d'une
-> instance qui déclare ses satellites (`satellites.yml`).
+> instance : celle dont le clone apporte déjà un `satellites.yml` à sa première
+> installation. Le déclarer plus tard, sur ta machine d'origine, ne verrouille rien.
 
 > Ton fork lit son noyau : le setup déclare `noyau: lecture` dans ton instance
 > (`brain-compose.local.yml`), et `noyau/` est en lecture seule — comme le dossier
 > d'un paquet installé. Tes retouches d'agents vont dans `instance/agents/` : une
 > surcharge (`<nom>.md`) ou un complément (`<nom>.complement.md`). Ce n'est pas une
 > posture : ton moteur, tes sessions et ton push ne changent pas. `noyau: ouvert`
-> garde le noyau modifiable. Pas sur une machine qui a un `satellites.yml`.
+> garde le noyau modifiable. Une machine de plus d'une instance ne reçoit pas cette clé.
 
 Sans systemd utilisateur (conteneur, machine partagée) :
 

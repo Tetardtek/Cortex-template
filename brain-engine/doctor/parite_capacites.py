@@ -37,12 +37,32 @@ l'humain peut éteindre est un rouge qu'on apprend à ignorer.
 from __future__ import annotations
 
 import argparse
+import re
 import sys
 from pathlib import Path
 
 OUTILS = Path(__file__).resolve().parent
 RACINE = OUTILS.parent
 sys.path.insert(0, str(RACINE / "bench"))
+
+
+ETIQUETTES = (re.compile(r" ?\[MY-\d+(?:\s*[,;]\s*MY-\d+)*\]"),
+              re.compile(r" ?\(MY-\d+(?:\s*[,;]\s*MY-\d+)*\)"))
+
+
+def illisible_au_rendu(chemin: Path) -> str | None:
+    """Le contrat, étiquettes retirées comme au rendu du gabarit, se lit-il encore ?
+    La raison s'il ne se lit plus ; `None` sinon."""
+    import yaml
+    texte = chemin.read_text(encoding="utf-8")
+    for e in ETIQUETTES:
+        texte = e.sub("", texte)
+    try:
+        yaml.safe_load(texte)
+    except yaml.YAMLError as exc:
+        marque = getattr(exc, "problem_mark", None)
+        return f"{type(exc).__name__}" + (f", ligne {marque.line + 1}" if marque else "")
+    return None
 
 
 def charger_contrat(chemin: Path) -> dict:
@@ -147,6 +167,8 @@ JEUX_HTTP = {
     "sousproc": {"run", "check_output", "Popen", "call"},
     "env":      {"getenv", "environ"},
 }
+# Des noms que `str` et `bytes` portent aussi : ils ne comptent que portés par un nom.
+AMBIGUS = {"count", "encode", "embed"}
 
 
 def mecanismes_http(moteur: Path) -> dict[str, list[str]]:
@@ -173,11 +195,18 @@ def mecanismes_http(moteur: Path) -> dict[str, list[str]]:
     fonctions = {n.name: n for n in ast.walk(arbre)
                  if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))}
 
-    def appels(n) -> set[str]:
+    def appels(n) -> tuple[set[str], set[str]]:
         # `x.y()` est note « y », SAUF pour les sous-processus : voir la note
         # sur `QUALIFIES` plus bas — `run` tout nu est trop commun pour dire
         # quoi que ce soit.
-        out = set()
+        #
+        # Deux ensembles : `out`, tous les noms appelés (ce qu'on compare aux jeux de
+        # mécanismes), et `suivis`, les fonctions DU MODULE dans lesquelles descendre.
+        # 🔴 Un appel de MÉTHODE n'est jamais suivi : `_AUTRE_MACHINE.search(…)` (une
+        # expression régulière) descendait dans la route `search` du module, et prêtait
+        # le MODÈLE à toute route qui lit la posture de la machine (24/12). Seuls un
+        # appel par son nom (`f(…)`) et une fonction passée par référence sont suivis.
+        out, suivis = set(), set()
         for x in ast.walk(n):
             if isinstance(x, ast.Call):
                 f = x.func
@@ -195,20 +224,37 @@ def mecanismes_http(moteur: Path) -> dict[str, list[str]]:
                     if f.attr in ("run", "call", "check_output", "Popen") \
                        and porteur not in ("subprocess", ""):
                         out.add(f"{porteur}.{f.attr}")
+                    # 🔴 `count`, `encode`, `embed` : le même défaut, relevé le 24/12 par
+                    # une session de relecture. Ce sont aussi des méthodes de `str` et de
+                    # `bytes` : `(quand + '\n').encode()` passait pour le MODÈLE sur cinq
+                    # capacités, `read_bytes().count(b'\n')` pour la BASE. Ils ne comptent
+                    # que portés par un NOM (`brain_db.count`, `modele.encode`) ; sur le
+                    # résultat d'une expression, ils sont notés à part et ne disent rien.
+                    elif f.attr in AMBIGUS and not isinstance(f.value, ast.Name):
+                        out.add(f"<expression>.{f.attr}")
                     else:
                         out.add(f.attr)
                 else:
                     out.add(getattr(f, "id", ""))
-        return out
+                    suivis.add(getattr(f, "id", ""))
+                # 🔴 Une fonction PASSÉE PAR RÉFÉRENCE est appelée quand même :
+                # `asyncio.to_thread(_destinataire_du_brouillon, …)`. Sans cela, le
+                # sous-processus qui lit la posture de la machine avait « disparu » des
+                # routes du BSI — il y est toujours, derrière `to_thread` (24/12). Tout
+                # argument qui NOMME une fonction du module est suivi.
+                for arg in x.args:
+                    if isinstance(arg, ast.Name) and arg.id in fonctions:
+                        suivis.add(arg.id)
+        return out, suivis
 
     def meca(nom: str, vus: set[str] | None = None) -> set[str]:
         vus = vus or set()
         if nom in vus or nom not in fonctions:
             return set()
         vus.add(nom)
-        a = appels(fonctions[nom])
+        a, suivis = appels(fonctions[nom])
         m = {k for k, jeu in JEUX_HTTP.items() if a & jeu}
-        for x in a:
+        for x in suivis:
             if x in fonctions and x != nom:
                 m |= meca(x, vus)
         return m
@@ -256,6 +302,19 @@ def main() -> int:
         return 0
 
     contrat = charger_contrat(a.contrat)
+
+    # Le contrat part au gabarit, ses étiquettes retirées par le rendu
+    # (`sync-template.sh`, la même expression). Une étiquette en DÉBUT de ligne
+    # emporte l'espace qui la précède : la ligne perd un cran, et le YAML du
+    # gabarit ne se lit plus — « sync interrompu ». C'est arrivé deux fois le
+    # 29/10, à deux entrées écrites l'une après l'autre : la parité, verte sur
+    # la source, ne le voyait pas.
+    casse = illisible_au_rendu(a.contrat)
+    if casse:
+        print(f"❌ le contrat ne se lira plus dans le gabarit : {casse}\n"
+              "   Une étiquette [MY-n] en début de ligne ? La remonter en fin de la\n"
+              "   ligne précédente.", file=sys.stderr)
+        return 1
 
     # Avant de comparer quoi que ce soit : l'extraction voit-elle TOUT le
     # serveur ? Un verbe HTTP que le banc ne sait pas lire fait disparaitre ses

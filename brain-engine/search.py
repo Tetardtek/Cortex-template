@@ -452,7 +452,13 @@ def main():
                         help='Score minimum cosine (0.0–1.0, défaut: 0.0)')
     args = parser.parse_args()
 
-    results = search(args.query, top_k=args.top, min_score=args.min_score)
+    # Une panne se dit sur stderr, avec un code — comme `rag.py` : la sortie standard,
+    # elle, peut être injectée dans un contexte. Elle sortait en trace Python.
+    try:
+        results = search(args.query, top_k=args.top, min_score=args.min_score)
+    except RechercheIndisponible as panne:
+        print(f"⚠️  recherche indisponible — {panne}. {panne.conseil()}", file=sys.stderr)
+        sys.exit(3)
 
     if args.mode == 'file':
         print_files(results)

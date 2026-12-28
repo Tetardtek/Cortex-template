@@ -698,17 +698,49 @@ def la_suite(brain: Path, cible: str, sans_unites: bool, dire) -> int:
     # Le garde de lecture : son hook vit dans `.claude/settings.json`, que le
     # gabarit ne livre pas — la mise à jour l'y ajoute, sans toucher au reste.
     # Le garde des commandes aussi, dans les mêmes réglages.
-    for nom in ("garde-lecture.py", "garde-commandes.py"):
-        garde = brain / "scripts" / nom
-        if garde.is_file():
-            r = subprocess.run([sys.executable, str(garde), "brancher", "--brain", str(brain)],
-                               capture_output=True, text=True, timeout=60)
-            dire(f"  {r.stdout.strip() or r.stderr.strip()}")
+    brancher_les_reglages(brain, dire)
+    dire_ce_qui_manque_a_la_base(brain, dire)
     dire("\nEnsuite, à la main :")
-    dire("  brain schema                         # à blanc : ce que la version retire de ta base")
+    dire("  brain schema                         # à blanc : ce que la version retire de ta base, ce qu'elle y ajoute")
+    dire("  brain schema --completer             # à blanc : les tables et colonnes qui te manquent, et la suite à lancer")
     dire("  brain doctor")
     dire(f"  les notes de la {cible} : ce qui se fait hors du dépôt")
     return 0
+
+
+def dire_ce_qui_manque_a_la_base(brain: Path, dire) -> None:
+    """La version ajoute des tables ; la mise à jour ne touche pas à la base, elle le DIT. Un fork
+    gardait 19 tables sur 38 après une mise à jour toute verte (26/12)."""
+    script = brain / "scripts" / "schema-completer.py"
+    if not script.is_file() or not (brain / "brain-dolt" / ".dolt").is_dir():
+        return
+    venv = brain / "brain-engine" / ".venv" / "bin" / "python"
+    try:
+        r = subprocess.run([str(venv) if venv.exists() else sys.executable, str(script), "--etat"],
+                           cwd=brain, capture_output=True, text=True, timeout=60)
+    except subprocess.TimeoutExpired:
+        dire("  ⚠️ la base n'a pas répondu : ce qui lui manque n'est pas vérifié — brain schema")
+        return
+    if r.returncode == 4:
+        dire("  ⚠️ base injoignable : ce qui lui manque n'est pas vérifié — démarre-la, puis brain schema")
+    elif r.returncode not in (0, 1) or not r.stdout.strip():
+        dire("  ⚠️ ce qui manque à la base n'est pas vérifié, l'outil n'a pas pu conclure : "
+             + ((r.stdout + r.stderr).strip().splitlines() or [f"code {r.returncode}"])[-1][:200])
+    else:
+        dire("  " + r.stdout.strip().replace("\n", "\n  "))
+
+
+def brancher_les_reglages(brain: Path, dire) -> None:
+    """Les trois entrées du brain dans `.claude/settings.json` : les deux gardes, et le briefing
+    du boot — un hook `SessionStart` que l'installation ne posait pas avant la 3.8.0 (issue #34
+    du gabarit) : un fork déjà installé le reçoit ici. Chacune n'ajoute que la sienne, une fois."""
+    for nom, geste in (("garde-lecture.py", "brancher"), ("garde-commandes.py", "brancher"),
+                       ("briefing.py", "--brancher")):
+        script = brain / "scripts" / nom
+        if script.is_file():
+            r = subprocess.run([sys.executable, str(script), geste, "--brain", str(brain)],
+                               capture_output=True, text=True, timeout=60)
+            dire(f"  {r.stdout.strip() or r.stderr.strip()}")
 
 
 def relayer(brain: Path, cible: str, argv: list[str]) -> int | None:

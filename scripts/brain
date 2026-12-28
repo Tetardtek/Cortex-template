@@ -34,14 +34,39 @@
 #   brain sessions --rattacher       reprendre le claim d'une identité remplacée
 #   brain sessions --discret         avec --orphelines ou --prolonger : rien s'il n'y a rien
 #   brain signaux                    ce qui m'attend, ici et chez les peers — rien ne bouge
+#   brain signaux --ici              ce qui m'attend sur cette machine seulement — aucun peer n'est joint (va aussi avec --pour)
 #   brain signaux --pour <dest>      la boîte d'un autre destinataire (une instance, une session)
 #   brain signaux --envoyes          les 20 derniers signaux émis d'ici, et leur état
-#   brain signaux --envoyer <dest> --type T --message M [--projet P]  émettre un signal
+#   brain signaux --nouveaux         ce que cette session n'a pas encore vu, en entier — les note « vus »
+#   brain signaux --envoyer <dest> --type T --message M [--projet P] [--corrige <sig_id>]  émettre un signal, ou en corriger un déjà parti
+#   brain signaux --en-cours <sig_id> [--lien L]  le dire pris, avec la fiche ou la PR qui le traite — l'émetteur le voit
 #   brain signaux --accuser <sig_id>  une fois traité — jamais d'office
+#   brain signaux --guetter [--continu]  attendre un signal nouveau pour cette session et l'annoncer — en tâche de fond, il la réveille
+#   brain demande --commande "<cmd>" --dossier D --pourquoi "<…>"  demander à l'owner de la lancer, d'un clic
+#   brain question --depuis <fichier.yml>  poser à l'owner 1 à 6 questions sans se bloquer ; sans argument : les lister
+#   brain file                       la file de tâches, par machine, et ce qui est proposé — rien ne bouge
+#   brain file --ajouter "<titre>" --chantier C [--prendre]  une entrée en bas de sa machine ; --prendre : la tienne, prise d'un geste — toute session à claim ouvert, dans son chantier
+#   brain file --suivant <machine>   prendre la suivante pour cette machine — une lourde attend s'il n'y a pas de place
+#   brain file --finir <id> --lien L  la dire faite, avec sa trace (une PR dépôt#n, une fiche) — celui de l’entrée suffit
+#   brain file --proposer ordre|bascule|retrait  proposer à l'owner (les autres options : brain file --help)
+#   brain file --inviter <id> --claim <sess>  inviter une session sur une entrée que tu tiens : elle accepte (--accepter-invitation) ou décline — rien n'est confié avant
+#   brain owner file|garde|question …  l'owner se déclare, pour cette commande seulement : elle porte sa marque (une session est refusée)
+#   brain charge                     la charge de cette machine en une ligne (pression mémoire, compilations, oomd) — rien ne bouge
+#   brain charge --reseau            toutes les machines, par le moteur
+#   brain cible [--claim C]          le dossier de compilation de ce claim, créé : CARGO_TARGET_DIR=$(brain cible)
+#   brain cible --claim C --reprendre A  reprendre le dossier du claim fermé A (renommé, cache chaud)
+#   brain garde [<chemin> --pourquoi "…" [--jours N] | --lever <chemin>]  garder un dossier : jamais « pourrait partir »
 #   brain etat                       l'instant : les sessions ouvertes ici, les verrous, les signaux — rien ne bouge
 #   brain etat --verrous             les verrous seulement
-#   brain schema                     la base suit-elle le schéma ? ce qu'une version a retiré — rien ne bouge
+#   brain schema                     la base suit-elle le schéma ? ce qui partirait, ce qui manque — rien ne bouge
 #   brain schema --appliquer         retirer ces tables ; refusé tout entier si une seule porte des lignes
+#   brain schema --creer <table>     créer dans la base UNE table que le schéma déclare — à blanc ; --appliquer --empreinte <e> : l'owner
+#   brain schema --completer         tout ce qui manque à la base, tables et colonnes, et son empreinte — rien ne bouge
+#   brain schema --completer --appliquer --empreinte <e>  le lui donner — l'owner, dans son terminal
+#   brain chercher "question"        la recherche sémantique : les résultats, lisibles
+#   brain chercher --chemins "q"     les fichiers seulement, par pertinence
+#   brain chercher --extraits "q"    les passages, compacts (--complet : entiers)
+#   brain chercher --boot            les requêtes du boot (helloWorld les lance)
 #   brain aligne                     reprendre le tronc, le noyau verrouillé compris
 #   brain briefing [--projet P]      le briefing du boot, calculé (helloWorld le lance)
 #   brain briefing --fiches P        seulement les prochaines fiches d'un projet
@@ -139,6 +164,59 @@ case "${1:-}" in
     shift
     exec python3 "$_ici/signaux.py" "$@"
     ;;
+  demande)
+    # Demander à l'owner de lancer une commande, au lieu de la lui faire recopier.
+    shift
+    exec python3 "$_ici/demande.py" "$@"
+    ;;
+  question)
+    # Poser à l'owner des questions à trancher, sans se bloquer ; la réponse revient en signal.
+    shift
+    exec python3 "$_ici/question.py" "$@"
+    ;;
+  owner)
+    # L'owner se déclare, pour CETTE commande : le verbe pose sa marque sur ses appels au moteur.
+    # Rien de permanent — ni variable ni réglage : un agent lancé d'ici n'en hérite pas.
+    shift
+    case "${1:-}" in
+      file|garde|question)
+        _verbe="$1"
+        shift
+        exec python3 "$_ici/$_verbe.py" --au-nom-de-l-owner "$@"
+        ;;
+      -h|--help)
+        echo "usage: brain owner file|garde|question …"
+        echo
+        echo "L'owner se déclare, pour cette commande seulement : elle porte sa marque auprès du moteur."
+        echo "Rien de permanent ; une commande lancée par une session d'agent est refusée."
+        echo "Par exemple : brain owner file --finir 12 --lien mon-projet#1"
+        ;;
+      *)
+        echo "brain owner : suivi de file, garde ou question — par exemple : brain owner file --finir 12 --lien mon-projet#1" >&2
+        exit 2
+        ;;
+    esac
+    ;;
+  file)
+    # La file de tâches, machine par machine : la voir, y ajouter, prendre le suivant.
+    shift
+    exec python3 "$_ici/file.py" "$@"
+    ;;
+  garde)
+    # Garder un dossier qu'on réutilisera : une garde ponctuelle (--jours) ou de long terme.
+    shift
+    exec python3 "$_ici/garde.py" "$@"
+    ;;
+  cible)
+    # Le dossier de compilation de cette session, un par claim : CARGO_TARGET_DIR=$(brain cible).
+    shift
+    exec python3 "$_ici/cible.py" "$@"
+    ;;
+  charge)
+    # La charge de la machine, mesurée : ce qu'oomd regarde avant de tuer.
+    shift
+    exec python3 "$_ici/charge.py" "$@"
+    ;;
   etat)
     # L'instant du brain : un résumé qui délègue à ceux qui savent.
     shift
@@ -148,6 +226,11 @@ case "${1:-}" in
     # Ce que le schéma a retiré, que la base garde : le dire, et le retirer.
     shift
     exec python3 "$_ici/schema.py" "$@"
+    ;;
+  chercher)
+    # La recherche sémantique : des fichiers, des passages, le contexte du boot.
+    shift
+    exec python3 "$_ici/chercher.py" "$@"
     ;;
   sessions)
     # Les sessions et leurs claims : les voir, les ouvrir, les fermer.
@@ -171,9 +254,36 @@ case "${1:-}" in
     ;;
   ""|-h|--help|help)
     _usage
+    # Les verbes de l'instance, à part : l'aide du programme ne les connaît pas. Le brain
+    # se cherche sans exiger d'en trouver un — juste après `pipx install`, il n'y en a pas.
+    if [[ -e "$_ici/../.cortex-programme" ]]; then
+      _d="$(brain_donnees "$(cd "$_ici/.." && pwd)" 2>/dev/null)" || _d=""
+    else
+      _d="$(cd "$_ici/.." && pwd)"
+    fi
+    # L'aide ne doit jamais échouer : sans brain trouvé, ou sans la bibliothèque, elle se tait.
+    if [[ -n "$_d" && -f "$_ici/lib/commandes_instance.py" ]]; then
+      python3 "$_ici/lib/commandes_instance.py" aide "$_d" \
+        $(_usage | awk '$1 == "brain" { print $2 }' | sort -u) || true
+    fi
     ;;
   *)
-    echo "brain : verbe inconnu « $1 » — connus : $(_usage | awk '$1 == "brain" && !vu[$2]++ { printf "%s%s", (n++ ? ", " : ""), $2 }')" >&2
+    # Un verbe que l'aide du programme ne connaît pas : peut-être un verbe de l'instance
+    # (`instance/commandes.yml`). Le programme passe toujours d'abord.
+    _d="${_donnees:-$(cd "$_ici/.." && pwd)}"
+    _code=1
+    if [[ -f "$_ici/lib/commandes_instance.py" ]]; then
+      _code=0
+      _cible="$(python3 "$_ici/lib/commandes_instance.py" resoudre "$_d" "$1")" || _code=$?
+    fi
+    if [[ $_code -eq 0 ]]; then
+      shift
+      export BRAIN_ROOT="$_d"
+      exec "${_cible%%$'\t'*}" "${_cible#*$'\t'}" "$@"
+    fi
+    [[ $_code -eq 1 ]] || exit 2
+    _inst="$(python3 "$_ici/lib/commandes_instance.py" noms "$_d" 2>/dev/null | paste -sd, - | sed 's/,/, /g')"
+    echo "brain : verbe inconnu « $1 » — connus : $(_usage | awk '$1 == "brain" && !vu[$2]++ { printf "%s%s", (n++ ? ", " : ""), $2 }')${_inst:+ ; de cette instance : $_inst}" >&2
     exit 2
     ;;
 esac

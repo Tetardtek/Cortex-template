@@ -1,7 +1,7 @@
 <!-- Généré depuis docs/src/README.md par scripts/docs-generer.py — ne pas éditer ici. -->
 # La doc du brain
 
-> Kernel v3.6.8 — 58 agents, 6 types de session.
+> Kernel v3.8.2 — 58 agents, 6 types de session.
 
 | Page | Pour |
 |---|---|
@@ -10,6 +10,7 @@
 | [Se mettre à jour](mettre-a-jour.md) | recevoir une nouvelle version du gabarit dans ton fork |
 | [Les commandes](commandes.md) | ce que `brain` sait faire — la table vient de `brain --help` |
 | [Sessions](sessions.md) | les types de session, ce qu'ils chargent, où ils écrivent |
+| [Les signaux](signaux.md) | les messages entre sessions : les relever, les prendre, les accuser, en écrire |
 | [Architecture](architecture.md) | le noyau, les satellites, l'instance, les zones |
 | [Agents](agents.md) | les agents, groupés par ce qu'ils font |
 | [Recettes](recettes.md) | quelle session, quels agents, pour quoi |

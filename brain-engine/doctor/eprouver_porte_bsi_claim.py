@@ -71,7 +71,14 @@ def _note(e):
     with open(SORTIE, "a", encoding="utf-8") as f:
         f.write(json.dumps(e, default=str) + "\\n")
 CLAIMS = json.loads(os.environ.get("TEMOIN_CLAIMS", "[]"))
+# `TEMOIN_REEL=1` : les lectures et les ecritures du script passent par la vraie base du
+# temoin (voir `depot()`), au lieu d etre rendues ou capturees a la main. Pour un scenario
+# dont la garantie est CE QUE la requete touche : capturee, une requete fausse (le predicat
+# de session inverse) laissait l epreuve verte — mesure en relecture sur `touch`.
+REEL = os.environ.get("TEMOIN_REEL") == "1"
 def query(sql, params=()):
+    if REEL:
+        return depot().query(sql, params)
     s = " ".join(sql.split())
     if "SHOW COLUMNS FROM claims LIKE 'handoff_level'" in s:
         return [{"Field": "handoff_level", "Type": "enum('NO','SEMI','SEMI+','FULL')"}]
@@ -98,6 +105,8 @@ def claims_du_reseau(where="1=1", params=(), colonnes="*"):
     return [dict(c, _branche=None) for c in CLAIMS]
 def execute(sql, params=(), commit_msg=None, tables=None):
     _note({"quoi": "execute", "sql": " ".join(sql.split()), "params": list(params)})
+    if REEL:
+        return depot().execute(sql, params)
     return 1
 def count(table, where="1=1"):
     return 0
@@ -110,9 +119,32 @@ def colonne_existe(table, colonne):
     return IDENTITE if colonne == "agent_session" else True
 def table_existe(table):
     return True
+# Depuis que la fermeture passe par le CORE (`BSI.fermer` : une lecture jointe a
+# `claim_fermetures`, une transaction, une relecture), un faux qui CAPTURE ne suffit plus
+# pour elle : il rendait « aucun claim » a la lecture jointe, le repli concluait « non
+# trouve ou deja ferme » et n ecrivait rien — trois garanties tombees sans que personne ne
+# relance l epreuve (releve en relecture, 24/12). `depot()` rend donc une VRAIE
+# base SQLite jetable : les tables du brain (`schema.sql`), le monde du temoin dedans.
+# Rien ne part vers la base du brain ; ce que le repli y ecrit se relit dans ce fichier.
+_REEL = None
 def depot():
-    import sys
-    return sys.modules[__name__]
+    global _REEL
+    if _REEL is None:
+        from pathlib import Path
+        from core.persistance import SQLITE, Config, Depot
+        chemin = Path(os.environ["TEMOIN_BASE"])
+        chemin.unlink(missing_ok=True)
+        d = Depot(Config(backend=SQLITE, chemin=chemin))
+        for table in json.loads(os.environ["TEMOIN_TABLES"]):
+            d.execute(table)
+        if not IDENTITE:
+            d.execute("ALTER TABLE claims DROP COLUMN agent_session")
+        for c in CLAIMS:
+            cles = [k for k in c if not (k == "agent_session" and not IDENTITE)]
+            d.execute(f"INSERT INTO claims ({', '.join(cles)}) VALUES ({', '.join(['%s'] * len(cles))})",
+                      tuple(c[k] for k in cles))
+        _REEL = d
+    return _REEL
 '''
 
 FAUX_MIGRATE = '''
@@ -167,8 +199,8 @@ def lance_factice(code: int, corps: dict):
     return srv, port
 
 
-def joue(faux: Path, port: int, argv: list[str],
-         claims: list | None = None, agent: str | None = None) -> tuple[int, list[dict], str]:
+def joue(faux: Path, port: int, argv: list[str], claims: list | None = None,
+         agent: str | None = None, reel: bool = False) -> tuple[int, list[dict], str]:
     """Lance le script contre `port`, rend (exit, ecritures, sortie).
 
     `claims` est le monde que le faux `db` rendra en lecture — necessaire pour
@@ -177,13 +209,20 @@ def joue(faux: Path, port: int, argv: list[str],
     """
     sortie = faux / "capture.jsonl"
     sortie.unlink(missing_ok=True)
+    (faux / BASE_DU_TEMOIN).unlink(missing_ok=True)
     env = dict(os.environ, TEMOIN_SORTIE=str(sortie), BRAIN_PORT=str(port),
-               TEMOIN_CLAIMS=json.dumps(claims or []))
+               TEMOIN_CLAIMS=json.dumps(claims or []),
+               TEMOIN_BASE=str(faux / BASE_DU_TEMOIN), TEMOIN_TABLES=(faux / "tables.json").read_text(),
+               TEMOIN_REEL="1" if reel else "0")
     # 🔴 L'identite de session ne s'HERITE pas : lance depuis une session
     # Claude, l'epreuve prenait le chemin de l'identite ; depuis un shell, non —
     # le verdict du doctor dependait de qui le lancait (27/09). Chaque cas la
     # pose lui-meme.
-    env.pop("CLAUDE_CODE_SESSION_ID", None)
+    # Les TROIS identites que le script sait lire (Claude Code, Codex, Antigravity) : lancee
+    # depuis une session Codex ou Antigravity, l epreuve heritait la leur et deux garanties de
+    # `touch` sans identite tombaient (mesure en relecture).
+    for identite in ("CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "ANTIGRAVITY_CONVERSATION_ID"):
+        env.pop(identite, None)
     if agent:
         env["CLAUDE_CODE_SESSION_ID"] = agent
     # Ni le répertoire courant : `python3 -` met `''` en tête de `sys.path`, et
@@ -195,6 +234,71 @@ def joue(faux: Path, port: int, argv: list[str],
     evts = ([json.loads(l) for l in sortie.read_text().splitlines()]
             if sortie.exists() else [])
     return r.returncode, evts, (r.stdout or "") + (r.stderr or "")
+
+
+BASE_DU_TEMOIN = "temoin.db"
+HUIT_CHAMPS = ("status", "closed_at", "result", "energy", "intention", "tags", "deliverables", "duration_min")
+
+
+def tables_du_brain(brain: Path) -> list[str]:
+    """Les deux tables que la fermeture touche, telles que `schema.sql` du brain les declare."""
+    schema = (brain / "brain-engine" / "schema.sql").read_text(encoding="utf-8")
+    tables = []
+    for nom in ("claims", "claim_fermetures"):
+        m = re.search(rf"CREATE TABLE IF NOT EXISTS {nom} \(.*?\n\);", schema, re.S)
+        if m is None:
+            raise SystemExit(f"❌ schema.sql du brain ne declare pas la table {nom}")
+        tables.append(m.group(0))
+    return tables
+
+
+def fermeture_en_base(faux: Path, sess_id: str) -> dict:
+    """Ce que le repli a VRAIMENT ecrit dans la base du temoin : la ligne du claim, et sa ligne
+    de fermeture. `{}` si le script n a jamais ouvert la base, ou si le claim n y est pas."""
+    import sqlite3
+    base = faux / BASE_DU_TEMOIN
+    if not base.exists():
+        return {}
+    conn = sqlite3.connect(base)
+    conn.row_factory = sqlite3.Row
+    try:
+        ligne = conn.execute("SELECT * FROM claims WHERE sess_id = ?", (sess_id,)).fetchone()
+        if ligne is None:
+            return {}
+        inscrite = conn.execute("SELECT par, geste, quand FROM claim_fermetures WHERE sess_id = ?",
+                                (sess_id,)).fetchone()
+        return {**dict(ligne), "_fermeture": dict(inscrite) if inscrite else None}
+    finally:
+        conn.close()
+
+
+def fermes_en_base(faux: Path, sess_id: str) -> int:
+    """1 si le claim est ferme dans la base du temoin, 0 sinon — une ecriture locale, comptee."""
+    return int(fermeture_en_base(faux, sess_id).get("status") == "closed")
+
+
+CHAMPS_DE_FERMETURE = ("closed_at", "result", "energy", "intention", "tags", "deliverables", "duration_min")
+
+
+def ecarts_du_monde(faux: Path, monde: list[dict]) -> list[str]:
+    """Ce que le script a change dans la base du temoin alors qu il ne devait RIEN y ecrire.
+    Vide si la base n a jamais ete ouverte, ou si chaque claim y est tel que le temoin l a pose :
+    ses valeurs, aucun champ de fermeture, aucune fermeture inscrite. « Pas ferme » ne suffit
+    pas — un claim passe a `paused`, ou des tags remplaces, n est pas un claim intact (mesure
+    en relecture)."""
+    if not (faux / BASE_DU_TEMOIN).exists():
+        return []
+    ecarts = []
+    for claim in monde:
+        lu = fermeture_en_base(faux, claim["sess_id"])
+        if not lu:
+            ecarts.append(f"{claim['sess_id']} : disparu")
+            continue
+        ecarts += [f"{claim['sess_id']}.{k} : {lu.get(k)!r} au lieu de {v!r}" for k, v in claim.items() if lu.get(k) != v]
+        ecarts += [f"{claim['sess_id']}.{k} : {lu[k]!r} ecrit" for k in CHAMPS_DE_FERMETURE if lu.get(k) is not None]
+        if lu.get("_fermeture"):
+            ecarts.append(f"{claim['sess_id']} : une fermeture inscrite")
+    return ecarts
 
 
 def corps_de(texte: str, nom: str) -> str:
@@ -268,6 +372,7 @@ def main() -> int:
         if (brain / "brain-engine" / "core").is_dir():
             (faux / "brain-engine" / "core").symlink_to(brain / "brain-engine" / "core")
         (faux / "brain-engine" / "db.py").write_text(FAUX_DB)
+        (faux / "tables.json").write_text(json.dumps(tables_du_brain(brain)))
         (faux / "brain-engine" / "migrate.py").write_text(FAUX_MIGRATE)
 
         base = ["open", "sess-20260911-1200-temoin", "--scope", "zzz/temoin",
@@ -381,8 +486,8 @@ def main() -> int:
         recu = dict(_Factice.recu)
         srv.shutdown()
 
-        verifie("close 2xx — aucune écriture locale",
-                len([e for e in evts if e["quoi"] == "execute"]), 0)
+        verifie("close 2xx — exit 0, aucune écriture locale, le monde intact",
+                (code, len([e for e in evts if e["quoi"] == "execute"]), ecarts_du_monde(faux, monde)), (0, 0, []))
         verifie("close 2xx — la route visée porte le sess_id",
                 recu.get("_chemin"), "/bsi/claims/sess-20260911-1200-temoin")
         # Les SEPT champs que le script possede. `duration_min` n'est
@@ -407,35 +512,41 @@ def main() -> int:
         srv, port = lance_factice(404, {"detail": "Claim introuvable"})
         code, evts, _ = joue(faux, port, fermer, claims=monde)
         srv.shutdown()
-        verifie("close 404 — aucune écriture locale",
-                len([e for e in evts if e["quoi"] == "execute"]), 0)
+        # Exit 0 : un claim que le moteur ne connait pas n est pas une erreur pour qui le ferme —
+        # le script le DIT et s arrete la. Ce qui compte ici : il n ecrit rien et ne se rabat pas.
+        verifie("close 404 — exit 0, aucune écriture locale, le monde intact",
+                (code, len([e for e in evts if e["quoi"] == "execute"]), ecarts_du_monde(faux, monde)), (0, 0, []))
 
         # 409 : deja ferme. Une fermeture ne se rejoue pas.
         srv, port = lance_factice(409, {"detail": "déjà closed"})
         code, evts, _ = joue(faux, port, fermer, claims=monde)
         srv.shutdown()
-        verifie("close 409 — refus, exit 1, aucune écriture",
-                (code, len([e for e in evts if e["quoi"] == "execute"])), (1, 0))
+        verifie("close 409 — refus, exit 1, aucune écriture, le monde intact",
+                (code, len([e for e in evts if e["quoi"] == "execute"]), ecarts_du_monde(faux, monde)), (1, 0, []))
 
         # 500 : une VRAIE erreur du moteur. Se rabattre ici masquerait un
         # defaut au lieu de le montrer.
         srv, port = lance_factice(500, {"detail": "boom"})
         code, evts, _ = joue(faux, port, fermer, claims=monde)
         srv.shutdown()
-        verifie("close 500 — exit 2, on ne se rabat PAS sur une vraie erreur",
-                (code, len([e for e in evts if e["quoi"] == "execute"])), (2, 0))
+        verifie("close 500 — exit 2, on ne se rabat PAS sur une vraie erreur, le monde intact",
+                (code, len([e for e in evts if e["quoi"] == "execute"]), ecarts_du_monde(faux, monde)), (2, 0, []))
 
         # Injoignable : le repli ecrit, et il ecrit COMPLET. Un repli qui
         # ecrirait moins serait la perte silencieuse que la bascule evite.
         code, evts, sortie = joue(faux, 9, fermer, claims=monde)
-        ecr = [e for e in evts if e["quoi"] == "execute"]
-        verifie("close injoignable — le repli écrit", len(ecr), 1)
-        if ecr:
-            sql = " ".join(ecr[0]["sql"].split())
-            champs = {c.split("=")[0].strip()
-                      for c in sql.split(" SET ", 1)[1].split(" WHERE ")[0].split(",")}
-            verifie("close injoignable — le repli écrit les HUIT champs",
-                    attendus - champs, set())
+        # Lu dans la base du temoin, pas dans ce que le script dit avoir fait : la fermeture
+        # passe par le CORE (une transaction), et c est la ligne RELUE qui fait foi.
+        ecrit = fermeture_en_base(faux, "sess-20260911-1200-temoin")
+        verifie("close injoignable — exit 0, le repli écrit", (code, int(ecrit.get("status") == "closed")), (0, 1))
+        verifie("close injoignable — le repli écrit les HUIT champs",
+                {c for c in HUIT_CHAMPS if ecrit.get(c) in (None, "")}, set())
+        verifie("close injoignable — ce qui est écrit est ce qui est demandé",
+                (ecrit.get("result"), ecrit.get("energy"), ecrit.get("intention"), ecrit.get("tags"),
+                 ecrit.get("deliverables")),
+                ("success", "high", "my-117", "a,b", "un texte"))
+        verifie("close injoignable — la fermeture est inscrite, une fois, avec son geste",
+                bool(ecrit.get("_fermeture") and ecrit["_fermeture"].get("geste")), True)
         verifie("close injoignable — le repli dit que le Dashboard ignore",
                 "Dashboard" in sortie, True)
 
@@ -466,7 +577,7 @@ def main() -> int:
         code, evts, _ = joue(faux, port, fermer, claims=monde)
         srv.shutdown()
         verifie("témoin close — sans l'appel, le script ferme en local",
-                len([e for e in evts if e["quoi"] == "execute"]), 1)
+                fermes_en_base(faux, "sess-20260911-1200-temoin"), 1)
         (faux / "scripts" / "bsi-claim.sh").write_text(texte)
 
         # ── 8. `touch` : un signe de vie ne vaut que pour celui qui le donne ─
@@ -497,11 +608,21 @@ def main() -> int:
                 _Factice.recu.get("sess_id"), "sess-20260911-1200-temoin")
         srv.shutdown()
 
-        code, evts, _ = joue(faux, port_libre(), ["touch", "--quiet"], agent="session-x",
-                             claims=[{"sess_id": "sess-x", "status": "open", "ttl_hours": 4}])
-        ecr = [e for e in evts if e["quoi"] == "execute"]
-        verifie("touch en repli, avec identité — l'écriture vise la session",
-                bool(ecr) and "session-x" in [str(p) for p in ecr[0]["params"]], True)
+        # Le repli lit le claim de la session dans la base du temoin (une vraie base, voir
+        # `depot()`), et ne repousse que le SIEN : celui d une autre session, a cote, ne bouge pas.
+        hier = "2026-01-01 04:00:00"
+        deux = [{"sess_id": f"sess-20260911-1200-{qui}", "scope": f"zzz/{qui}", "type": "explore",
+                 "zone": "project", "status": "open", "ttl_hours": 4, "opened_at": "2026-01-01 00:00:00",
+                 "expires_at": hier, "agent_session": f"session-{qui}"} for qui in ("x", "y")]
+        code, evts, _ = joue(faux, port_libre(), ["touch", "--quiet"], agent="session-x", claims=deux, reel=True)
+        echeances = [fermeture_en_base(faux, c["sess_id"]).get("expires_at") for c in deux]
+        # Jugee dans la base RELUE : le claim de la session avance, celui d a cote ne bouge pas.
+        # Ce que le script dit avoir ecrit ne suffit pas — une requete au predicat inverse s y lit pareil.
+        verifie("touch en repli, avec identité — exit 0", code, 0)
+        verifie("touch en repli, avec identité — l'échéance de SA session avance",
+                echeances[0] is not None and echeances[0] > hier, True)
+        verifie("touch en repli, avec identité — le claim d'une autre session ne bouge pas",
+                echeances[1], hier)
 
     print()
     if _ko:

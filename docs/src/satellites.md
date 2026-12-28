@@ -53,7 +53,8 @@ git remote add origin <URL_DE_TON_DEPOT>
 git push -u origin main
 ```
 
-Même geste pour les autres. Puis, depuis le dossier du brain :
+Même geste pour les autres, **sauf `profil/`**, qui a le sien plus bas. Puis, depuis le
+dossier du brain :
 
 ```bash
 bash scripts/install-brain-hooks.sh   # les hooks du satellite devenu dépôt
@@ -72,13 +73,56 @@ du dossier, pose ses hooks, et **désuit** ce que le dossier suivait encore de l
 suppression est à commiter (`git commit`). Sans ça, deux dépôts suivaient les
 mêmes fichiers, et une retouche du `README.md` se voyait dans les deux.
 
+### Ce qu'un dépôt à part n'hérite pas
+
+Le `.gitignore` du brain ne s'applique qu'au dépôt du brain. Un satellite devenu dépôt
+n'en hérite pas : `git add .` y prend **tout**, et `git push` l'envoie sur ta forge.
+
+Les autres satellites n'ont pas de `.gitignore` à eux. `vie/` et `progression/` sont
+privés en entier : n'en fais un dépôt que sur une forge privée.
+
+### `profil/` : vérifier avant de commiter
+
+`profil/` porte son propre `.gitignore`, qui tait ton identité (`identity/`),
+`capital.md`, `objectifs.md`, `bact/` et `gaming/`. Il manque dans un brain installé
+avant qu'il soit livré : mets ton brain à jour avant de faire de `profil/` un dépôt.
+
+```bash
+cd ~/Dev/Brain/profil
+git init
+git add .
+git ls-files -- identity capital.md objectifs.md bact gaming     # ne doit rien afficher
+```
+
+- **Rien ne s'affiche** : tu peux commiter.
+- **Un fichier s'affiche** : il partirait. `git rm -r --cached -- <chemin>` le sort du
+  prochain commit, il reste sur ton disque. Vérifie de nouveau.
+- **Tu veux versionner ton identité**, sur une forge que tu sais privée :
+  `git add -f identity/`.
+
+Avant le premier `git push`, vérifie aussi l'**historique** : un fichier commité puis
+retiré n'est plus dans la liste ci-dessus, mais il partirait quand même.
+
+```bash
+git log --all --oneline -- identity capital.md objectifs.md bact gaming     # ne doit rien afficher
+```
+
+Un commit s'affiche, sans que tu l'aies voulu : **ne pousse pas**. Si ce dépôt n'a jamais
+été poussé, le plus simple est de repartir d'un historique neuf : range son `.git`
+ailleurs (`mv .git ~/profil-git-ancien`) et reprends au début. S'il l'a déjà été, ta
+forge garde ces fichiers dans l'historique : les retirer d'ici ne suffit pas.
+
 ---
 
 ## Plusieurs machines — `satellites.yml`
 
 Une instance qui tourne sur plusieurs machines déclare ses satellites dans
 `satellites.yml`, à la racine : chaque dépôt, son chemin, les machines qui
-l'ont. `brain satellites` s'en sert :
+l'ont. Ta machine d'origine garde son push ; une machine installée ensuite, depuis un
+clone qui porte ce fichier, lit le noyau et ne le pousse pas. Si c'est ta machine d'origine
+que tu réinstalles, rouvre-la : `git remote set-url --push origin <url>`, et retire la ligne
+`write_mode` de `brain-compose.local.yml` — sinon `brain init` la verrouille de nouveau.
+`brain satellites` se sert de `satellites.yml` :
 
 | Commande | Effet |
 |---|---|

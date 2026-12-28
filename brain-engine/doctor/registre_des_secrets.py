@@ -5,15 +5,8 @@ Ce qui pourrirait en silence sans lui : **un registre qui dérive vers la
 fiction.** Personne ne s'en aperçoit, parce qu'un registre faux se lit
 exactement comme un registre juste.
 
-Mesuré le 10/09, avant d'écrire ce contrôle :
-
-    la plupart des cles de MYSECRETS n'etaient declarees nulle part ;
-    une vingtaine de cles declarees n'existaient pas — dont une a qui il
-    manquait sa premiere lettre, invisible depuis cinq mois
-
-Et un second registre, `SECRETS_REGISTRY` (empreintes SHA256), figé le jour
-même de sa création — 16/03 18:22 — que `BRAIN-040` n'a jamais retiré en en
-décidant un autre trois jours plus tard.
+Il dérive des deux côtés : des clés vivent dans MYSECRETS sans être déclarées,
+et des clés déclarées n'existent pas — une faute de frappe suffit.
 
 ── Zero-exposure ───────────────────────────────────────────────────────────
 
@@ -28,13 +21,12 @@ contrôle de secrets qui fuit vaut moins que pas de contrôle.
                       → le registre ne peut plus servir d'inventaire
 
     fantome           le registre declare une cle qui n'existe pas
-                      → c'est la coquille OSTIZ ; un registre qui invente
+                      → une coquille dans un nom suffit ; un registre qui invente
                         n'est plus une reference
 
     doublon           une cle est declaree deux fois dans MYSECRETS
-                      → c'est ce qui a casse `brain-notify.sh` : un `grep`
-                        rendait les DEUX lignes, le jeton faisait 47
-                        caracteres dont un saut de ligne
+                      → un `grep` rend les DEUX lignes, et la valeur
+                        lue porte un saut de ligne
 
     perimee           `expires_at` est passe
                       → une rotation due qui ne se signale pas ne se fait pas
@@ -50,6 +42,7 @@ a ignorer — et alors le controle ne protege plus rien.
 from __future__ import annotations
 
 import argparse
+import re
 import sys
 from datetime import date
 from pathlib import Path
@@ -140,10 +133,8 @@ def machine_courante(brain: Path) -> str | None:
     ecrite pour plusieurs machines. Une cle `machines: ['vps']` n'a rien a faire
     dans le MYSECRETS du poste fixe : son absence est **correcte**.
 
-    Mesure du 10/09 : sur 22 cles declarees-et-absentes ici, **21 portaient
-    `machines: ['vps']`**. Un controle qui ignore ce champ accuse 21
-    declarations justes et rate la seule vraie — `VPS_USER`, declaree pour
-    `desktop` et absente.
+    Un controle qui ignore ce champ accuse des declarations justes, et noie la
+    seule vraie.
     """
     import yaml
     f = brain / "brain-compose.local.yml"
@@ -156,27 +147,21 @@ def machine_courante(brain: Path) -> str | None:
 # Fichiers ou une cle peut legitimement etre citee. On EXCLUT les deux fichiers
 # du registre lui-meme : MYSECRETS declare tout, `secrets.yml` aussi, et les
 # compter comme consommateurs rendrait toute cle « utilisee ».
-# 🔴 Un document QUI PARLE des cles n'est pas un consommateur — 26/09.
-#
-# Mesure : ecrire `tri-des-secrets-20260926.md`, qui enumere les cles a trier, a
-# fait passer l'inventaire de 36 orphelines a 8. Le document redige pour decider
-# quelles cles sont mortes les a toutes ressuscitees. **Documenter la mesure la
-# detruisait.**
-#
-# Il est donc exclu nommement, comme MYSECRETS et le registre le sont : ce sont
+# 🔴 Un document QUI PARLE des cles n'est pas un consommateur —
+# il les ressuscite toutes dans l'inventaire. Un document de tri des secrets se
+# nomme `tri-des-secrets-<date>.md` et s'exclut par ce nom, comme MYSECRETS et le registre le sont : ce sont
 # les fichiers dont le metier est de NOMMER des cles.
 EXCLUS = {"MYSECRETS", "MYSECRETS.example", "secrets.yml", "SECRETS_REGISTRY",
-          "tri-des-secrets-20260926.md",
           # ⚠️ Les fichiers GENERES qui enumerent l'environnement.
           #
           # `.svelte-kit/ambient.d.ts` est produit au build et liste TOUTES les
           # variables d'environnement presentes dans le shell. Il cite donc
-          # chaque cle de MYSECRETS — et faisait passer les 79 pour utilisees,
-          # `N8N_OLD_ENCRYPTION_A_TEJ` compris, dont le nom dit qu'elle est a
-          # jeter. Un fichier qui nomme tout ne temoigne de rien.
+          # chaque cle de MYSECRETS, et les ferait toutes passer pour utilisees.
+          # Un fichier qui nomme tout ne temoigne de rien.
           "ambient.d.ts",
           # Et l'outil lui-meme, dont la documentation cite des noms de cles.
           "registre_des_secrets.py", "test_registre_des_secrets.py"}
+DOCUMENT_DE_TRI = re.compile(r"tri-des-secrets-\d{8}\.md")
 GENERES = {".svelte-kit", ".nuxt", ".output", ".turbo", ".angular"}
 SUFFIXES = {".sh", ".py", ".yml", ".yaml", ".md", ".service", ".json", ".ts",
             ".js", ".env", ".conf", ".toml"}
@@ -185,9 +170,8 @@ SUFFIXES = {".sh", ".py", ".yml", ".yaml", ".md", ".service", ".json", ".ts",
 def racines_de_scan(brain: Path) -> list[Path]:
     """Ou une cle peut etre citee — et le brain n'est PAS le principal.
 
-    Premiere version : le brain seul. Elle rendait 37 cles « que rien ne
-    cite », dont `CLICKERZ_DB_PASSWORD` et les `CLOUDFLARE_R2_*` — consommes
-    par leurs depots projet, pas par le brain. Un inventaire qui ne regarde
+    Le brain seul rend « que rien ne cite » des cles consommees par leurs
+    depots projet. Un inventaire qui ne regarde
     qu'un tiers du disque appelle « orphelin » ce qu'il n'a pas cherche.
     """
     maison = brain.parent.parent          # ~/Dev/Brain → ~
@@ -210,10 +194,9 @@ def consommateurs(brain: Path, noms: set[str]) -> dict[str, list[str]]:
     deviennent des sous-commandes »), `last_use` deviendra gratuit et vrai.
 
     En attendant, ce qui se mesure vraiment : **qui cite ce nom.** Une cle
-    citee nulle part est un vestige — et il y en a, l'inventaire porte cinq
-    mois d'essais.
+    citee nulle part est un vestige.
 
-    Un seul passage sur les fichiers, pas un par cle : 101 cles fois quelques
+    Un seul passage sur les fichiers, pas un par cle : des dizaines de cles fois quelques
     milliers de fichiers serait une mesure qu'on renonce a relancer.
 
     ⚠️ Le parcours ignore `.git/` et `brain-template/` mais PAS les satellites
@@ -236,7 +219,8 @@ def consommateurs(brain: Path, noms: set[str]) -> dict[str, list[str]]:
     for racine in racines_de_scan(brain):
         for f in racine.rglob("*"):
             try:
-                if not f.is_file() or f.suffix not in SUFFIXES or f.name in EXCLUS:
+                if not f.is_file() or f.suffix not in SUFFIXES or f.name in EXCLUS \
+                        or DOCUMENT_DE_TRI.fullmatch(f.name):
                     continue
                 parts = set(f.relative_to(racine).parts)
                 if ignores & parts:

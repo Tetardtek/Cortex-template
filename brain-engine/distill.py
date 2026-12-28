@@ -272,7 +272,7 @@ def distill_session(jsonl_path: Path, dry_run: bool = False) -> int:
     context  = build_context(messages) if not is_large else None
     if is_large:
         print(f'   ⚡ Grande session ({len(messages)} msg) — mode 2-pass activé')
-    sess_id  = jsonl_path.stem  # ex: c22807f5-04df-...
+    sess_id  = jsonl_path.stem  # ex: aaaa1111-2222-...
     date_str = datetime.now().strftime('%Y-%m-%d')
 
     total = 0

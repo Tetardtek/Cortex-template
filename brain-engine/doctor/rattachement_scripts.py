@@ -2,8 +2,7 @@
 """Qui appelle quoi, dans scripts/ ?
 
 On veut savoir lesquels des scripts deviennent des sous-commandes du
-binaire. Le backlog le dit lui-même : *« c'est littéralement, on ne peut
-pas le faire sans savoir lesquels »*. Le binaire n'existe pas ; **savoir
+binaire. Le binaire n'existe pas ; **savoir
 lesquels**, si.
 
 Le seul critère qui dise quelque chose sur le sort d'un script, c'est **ce qui
@@ -18,9 +17,9 @@ humaine ; un script qu'un cron déclenche n'en a jamais eu.
 Le premier instrument cherchait le NOM du script dans les fichiers. Il a rendu
 cinq scripts « appelés » qui ne l'étaient pas :
 
-    ascension-challenges.py   cité dans viz_cache_*.json — un cache du RAG
+    un-ancien-outil.py        cité dans viz_cache_*.json — un cache du RAG
     kernel-lock-gen.sh        cité dans « lancer d'abord : bash … » — un conseil
-    wow-dbc-dump.py           cité dans un commentaire
+    un-extracteur.py          cité dans un commentaire
 
 Un nom dans un cache, un message d'aide ou un commentaire n'est pas un appel.
 Le second essai a donc cherché une **invocation** — un interprète, un chemin
@@ -37,6 +36,7 @@ côté de la question qu'on croit lui poser.
 
     agent       un agent l'invoque          → candidat sous-commande
     outil       un contrôle myeline l'invoque
+    verbe       `brain <verbe>` le lance    → il a déjà son interface humaine
     automate    cron, hook git ou systemd   → pas d'interface humaine à prévoir
     script      un autre script l'invoque   → bibliothèque de fait
     programme   le moteur ou un contexte
@@ -50,7 +50,7 @@ où la mesure ne peut pas trancher seule. Un orphelin a TROIS issues, pas deux :
     périmé    son besoin a disparu, et le lancer  → le supprimer — après avoir
               aujourd'hui NUIRAIT                   mesuré ce qu'il ferait
 
-La troisième ne se voit pas dans le code : le 09/09, `codex-reset-userdb.sh`
+La troisième ne se voit pas dans le code : `un-ancien-script.sh`
 aurait ramené une base de 16 tables à 6, et son propre garde-fou ne contrôlait
 que les deux tables qui ne bougeaient pas. Déclarer `ponctuel` l'aurait gardé.
 Un orphelin s'OUVRE avant de se déclarer.
@@ -71,7 +71,7 @@ from pathlib import Path
 EXCLUS = re.compile(r"viz_cache|\.json$|/archive/|/__pycache__/|/\.git/"
                     r"|/\.?venv[^/]*/|/node_modules/")
 SUFFIXES = (".sh", ".py", ".md", ".yml")
-ORDRE = ("agent", "outil", "automate", "script", "programme", "orphelin")
+ORDRE = ("verbe", "agent", "outil", "automate", "script", "programme", "orphelin")
 
 
 def motif_appel(nom: str) -> re.Pattern:
@@ -89,6 +89,27 @@ def sans_prose(texte: str) -> str:
         l for l in texte.splitlines()
         if not l.strip().startswith(("#", "//"))
         and not re.match(r"^\s*(echo|print|log|printf)\b", l.strip()))
+
+
+def verbes_de_l_instance(brain: Path) -> set[Path]:
+    """Les scripts que `instance/commandes.yml` déclare, lus par la bibliothèque de la
+    commande elle-même — pas par une copie de son format. Sans elle (un brain d'avant
+    les verbes d'instance), ou une déclaration illisible : aucun."""
+    lib = brain / "scripts" / "lib" / "commandes_instance.py"
+    if not lib.is_file():
+        return set()
+
+    def lance(*args: str) -> subprocess.CompletedProcess:
+        return subprocess.run([sys.executable, str(lib), *args],
+                              capture_output=True, text=True)
+
+    noms = lance("noms", str(brain))
+    scripts = set()
+    for nom in noms.stdout.split() if noms.returncode == 0 else []:
+        r = lance("resoudre", str(brain), nom)
+        if r.returncode == 0 and "\t" in r.stdout:
+            scripts.add(Path(r.stdout.strip().split("\t", 1)[1]).resolve())
+    return scripts
 
 
 def classer(brain: Path, outils: Path) -> list[tuple[str, int, str, bool]]:
@@ -131,12 +152,22 @@ def classer(brain: Path, outils: Path) -> list[tuple[str, int, str, bool]]:
     textes = {c: [(p, sans_prose(p.read_text(errors="replace"))) for p in ps]
               for c, ps in corpus.items()}
 
+    # Le verbe d'abord : un script que `brain <verbe>` lance a son interface, même si
+    # un cron l'appelle aussi. L'aiguillage `scripts/brain` n'a pas de suffixe — hors
+    # du corpus — et la déclaration d'instance est un `.yml` hors des zones : sans ces
+    # lignes, un script que seul un verbe lance était « orphelin ».
+    aiguillage = brain / "scripts" / "brain"
+    aiguillage = sans_prose(aiguillage.read_text(errors="replace")) if aiguillage.is_file() else ""
+    declares = verbes_de_l_instance(brain)
+
     resultat = []
     for s in scripts:
         texte = s.read_text(errors="replace")
         motif = motif_appel(s.name)
         cat = "orphelin"
-        if any(motif.search(x) for x in (cron, hooks, timers)):
+        if s.resolve() in declares or motif.search(aiguillage):
+            cat = "verbe"
+        elif any(motif.search(x) for x in (cron, hooks, timers)):
             cat = "automate"
         else:
             for c in ("agent", "outil", "script", "programme"):

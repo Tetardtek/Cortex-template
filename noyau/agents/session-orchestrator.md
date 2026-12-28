@@ -41,7 +41,8 @@ Propriétaire du cycle de vie de chaque session. Décide ce qui est chargé au b
 4. scribe, si la session est significative (work, brain, pilote) ; 4.6 projet, 4.8 vision
 4b. rapport spécialisé selon les tags ; 4.85 profile-scribe (si présent, owner)
 4.9. wrap check-in — seulement quand l'humain a demandé la fermeture
-5. rapport du coach (work, brain, pilote, explore/coach) — BLOQUANT
+5. rapport du coach (work, brain, pilote, explore/coach) — BLOQUANT ; il propose les lignes pour
+   progression/ (preuve, réserve), écrites sur validation seulement
 6. les BLOCKED_ON reçus → ack (vaut levée)
 7. brain sessions --fermer — NON NÉGOCIABLE, toujours, même sur /exit
 ```
@@ -53,9 +54,9 @@ Propriétaire du cycle de vie de chaque session. Décide ce qui est chargé au b
 - `session_significant` = au moins 1 commit OU 1 agent forgé OU spec changée
 - `todos_emerged` = au moins 1 todo identifié non réalisé
 
-### Le têtard — dire à l'humain qu'une session l'attend
+### Le compagnon — dire à l'humain qu'une session l'attend
 
-Si l'instance a un point d'appel `scripts/dire.py` (si présent — sans têtard il se
+Si l'instance a un point d'appel `scripts/dire.py` (si présent — sans compagnon il se
 tait, et une panne ne fait jamais échouer la session) :
 
 | Quand | Appel |
@@ -64,7 +65,7 @@ tait, et une panne ne fait jamais échouer la session) :
 | une **PR est prête** à relire | `python3 scripts/dire.py "PR #<n> prête"` |
 | une **passe autonome est finie** | `python3 scripts/dire.py "<ce qui est fait>"` |
 
-Une liste courte, pas un bruit de fond : rien d'autre ne fait parler le têtard.
+Une liste courte, pas un bruit de fond : rien d'autre ne fait parler le compagnon.
 
 ---
 
@@ -203,7 +204,17 @@ session-orchestrator ne charge ni ne vérifie rien au boot. Il est délégué à
         Pattern observé      : <observation coach — 1 ligne max>
         Point à ancrer       : <concept ou réflexe à retenir>
         Objectif suivant     : <1 action concrète mesurable>
+        À écrire dans progression/ : <zéro à trois lignes proposées — ou « rien à proposer »>
+          - <fichier visé : skills/<domaine>.md, milestones/…, journal/…> — <la ligne, telle qu'elle s'écrirait>
+              preuve  : <ce qui la porte : une PR, une version, un commit, une fiche, les mots datés de l'owner>
+              réserve : <ce qui la limite ou n'est pas vérifié — s'il y en a>
    → Présenté à l'utilisateur — BLOCKING (attend une réponse)
+   → Les lignes proposées : l'utilisateur valide, corrige ou refuse chacune, et peut y ajouter une
+     preuve ou une réserve. Une ligne sans preuve se dit sans preuve — elle ne s'invente pas ; un
+     niveau, ou ce que l'owner lit du code, vient de lui, jamais de git.
+   → Validées : transmises à `coach-scribe` (si présent), qui écrit chaque ligne AVEC sa preuve et sa
+     réserve. Rien de validé : rien ne s'écrit — le coach propose, il n'écrit jamais d'office.
+   → Pas d'outil à lancer : la proposition fait partie du rapport, à chaque fermeture qui en a un.
    → L'utilisateur choisit : /exit  OU  discussion avec le coach
 
 6. Lever ses blocages :
@@ -295,9 +306,10 @@ Invoquer explicitement pour fermer la session quand les déclencheurs naturels n
 | 2026-09-03 | Remise à niveau V2 — types alignés sur les six réels (quatre des six déclarés n'existaient plus, quatre des six réels étaient inconnus) · `manifest.yml` remplacé par `contexts/session-<type>.yml` · claims lus par requête et non dans `BRAIN-INDEX.md` · `session-types.md`, cité dans le Périmètre, avait été supprimé avec la V1. |
 | 2026-09-27 | Étapes 6 et 6.5 sur le BSI réel : `live-states.md` est généré (rien à écrire), un `BLOCKED_ON` se lève par `ack` — `UNBLOCK` n'a jamais existé. <!-- bsi-v1 --> |
 | 2026-03-28 | Data alignment — step 4.5 (decision tree) + step 5.5 (close protocol) : projet-update, todo-promotion, vision-sync. Convention 4 couches ancrée. |
-| 2026-10-02 | Le têtard : `dire.py` (si présent) quand une session attend l'humain, qu'une PR est prête ou qu'une passe autonome est finie. |
+| 2026-10-02 | Le compagnon : `dire.py` (si présent) quand une session attend l'humain, qu'une PR est prête ou qu'une passe autonome est finie. |
 | 2026-10-04 | Étape 1 (les métriques de session) et le « prix par agent » retirés : la couche ne tournait plus — aucune métrique écrite depuis le printemps. |
 | 2026-10-04 | Étape 4.5 (intentions-update) retirée : un seul système, les fiches ; « en cours » se calcule. |
 | 2026-10-04 | `~/.claude/session-role` et le PID retirés (plus aucun lecteur) ; le coffre à son vrai chemin ; `session-types.md` dit déprécié, pas supprimé. |
 | 2026-10-04 | Le gate du coach en types V2 (il listait les types V1) ; « présent en permanence » et « câblé au boot » faux — il est délégué à la fermeture ; `focus.md` n'est plus une cible. |
 | 2026-10-04 | Le prix : la fermeture n'est plus écrite deux fois (le résumé renvoie au protocole) ; la section « Boot », qui recopiait helloWorld, devient un renvoi ; les sources sont celles de la fermeture. |
+| 2026-12-21 | Étape 5 : le rapport du coach propose les lignes à écrire dans `progression/` — chacune avec sa preuve et, s'il y en a, sa réserve ; l'utilisateur valide, corrige, refuse ou complète ; validées, `coach-scribe` les écrit. Le rapport s'arrêtait à l'affichage : rien ne le menait à l'écriture, et la progression prenait des mois de retard entre deux bilans demandés. Rien n'est retiré. |

@@ -48,6 +48,14 @@ CREATE TABLE `chantiers` (
   `updated_at` datetime NOT NULL,
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+DROP TABLE IF EXISTS `claim_fermetures`;
+CREATE TABLE `claim_fermetures` (
+  `sess_id` varchar(128) NOT NULL,
+  `par` varchar(128),
+  `geste` char(32) NOT NULL,
+  `quand` datetime NOT NULL,
+  PRIMARY KEY (`sess_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
 DROP TABLE IF EXISTS `claims`;
 CREATE TABLE `claims` (
   `sess_id` varchar(128) NOT NULL,
@@ -82,6 +90,7 @@ CREATE TABLE `claims` (
   `tags` varchar(512),
   `deliverables` text,
   `agent_session` text,
+  `client` varchar(32),
   PRIMARY KEY (`sess_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
 DROP TABLE IF EXISTS `claims_archive`;
@@ -119,6 +128,7 @@ CREATE TABLE `claims_archive` (
   `deliverables` text,
   `agent_session` text,
   `archived_at` datetime NOT NULL,
+  `client` varchar(32),
   PRIMARY KEY (`sess_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
 DROP TABLE IF EXISTS `decisions`;
@@ -137,6 +147,28 @@ CREATE TABLE `decisions` (
   `created_at` datetime NOT NULL,
   `updated_at` datetime NOT NULL,
   `project` varchar(32) NOT NULL,
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+DROP TABLE IF EXISTS `demandes`;
+CREATE TABLE `demandes` (
+  `id` int NOT NULL AUTO_INCREMENT,
+  `commande` text NOT NULL,
+  `dossier` varchar(512) NOT NULL,
+  `pourquoi` varchar(500) NOT NULL,
+  `par` varchar(128) NOT NULL,
+  `etat` enum('ouverte','lancee','reussie','echouee','refusee','retiree') NOT NULL DEFAULT 'ouverte',
+  `surveiller` tinyint NOT NULL DEFAULT '0',
+  `code` int,
+  `sortie` text,
+  `lancee_par` varchar(128),
+  `decidee_par` varchar(128),
+  `mot` varchar(500),
+  `creee_le` datetime NOT NULL,
+  `lancee_le` datetime,
+  `finie_le` datetime,
+  `pr` varchar(110),
+  `fiche` varchar(20),
+  `detail` text,
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
 DROP TABLE IF EXISTS `embedding_hits`;
@@ -166,6 +198,96 @@ CREATE TABLE `embeddings` (
   `z` double,
   `content_hash` char(64),
   PRIMARY KEY (`chunk_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+DROP TABLE IF EXISTS `epingles`;
+CREATE TABLE `epingles` (
+  `id` int NOT NULL AUTO_INCREMENT,
+  `fiche` varchar(64) NOT NULL,
+  `cible` varchar(64) NOT NULL,
+  `rang` int NOT NULL DEFAULT '0',
+  `par` varchar(128),
+  `quand` datetime NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `fiche_cible` (`fiche`,`cible`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+DROP TABLE IF EXISTS `file_activites`;
+CREATE TABLE `file_activites` (
+  `id` int NOT NULL AUTO_INCREMENT,
+  `entree_id` int NOT NULL,
+  `texte` varchar(200) NOT NULL,
+  `par` varchar(128) NOT NULL,
+  `quand` datetime NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `entree_quand` (`entree_id`,`quand`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+DROP TABLE IF EXISTS `file_entrees`;
+CREATE TABLE `file_entrees` (
+  `id` int NOT NULL AUTO_INCREMENT,
+  `titre` varchar(255) NOT NULL,
+  `chantier` varchar(64) NOT NULL,
+  `fiche` varchar(64),
+  `lien` varchar(255),
+  `machine` varchar(64),
+  `rang` int NOT NULL DEFAULT '0',
+  `lourde` tinyint NOT NULL DEFAULT '0',
+  `etat` enum('a_venir','prise','garee','faite','retiree') NOT NULL DEFAULT 'a_venir',
+  `prise_par` varchar(128),
+  `creee_par` varchar(128) NOT NULL,
+  `creee_le` datetime NOT NULL,
+  `prise_le` datetime,
+  `close_le` datetime,
+  `proposee_a` varchar(128),
+  `proposee_le` datetime,
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+DROP TABLE IF EXISTS `file_executants`;
+CREATE TABLE `file_executants` (
+  `id` int NOT NULL AUTO_INCREMENT,
+  `entree_id` int NOT NULL,
+  `claim` varchar(128) NOT NULL,
+  `depuis` datetime NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `entree_claim` (`entree_id`,`claim`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+DROP TABLE IF EXISTS `file_invitations`;
+CREATE TABLE `file_invitations` (
+  `id` int NOT NULL AUTO_INCREMENT,
+  `entree_id` int NOT NULL,
+  `session` varchar(128) NOT NULL,
+  `tenant` varchar(128) NOT NULL,
+  `par` varchar(128) NOT NULL,
+  `mot` varchar(200),
+  `quand` datetime NOT NULL,
+  `claim` varchar(128),
+  `accepte_le` datetime,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `entree_session` (`entree_id`,`session`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+DROP TABLE IF EXISTS `file_propositions`;
+CREATE TABLE `file_propositions` (
+  `id` int NOT NULL AUTO_INCREMENT,
+  `genre` enum('ordre','bascule','retrait','garer','reprendre') NOT NULL,
+  `entree_id` int,
+  `machine` varchar(64),
+  `ordre` varchar(1024),
+  `par` varchar(128) NOT NULL,
+  `etat` enum('ouverte','acceptee','refusee') NOT NULL DEFAULT 'ouverte',
+  `decidee_par` varchar(128),
+  `creee_le` datetime NOT NULL,
+  `decidee_le` datetime,
+  `ordre_applique` varchar(1024),
+  `chantier` varchar(64),
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+DROP TABLE IF EXISTS `gardes`;
+CREATE TABLE `gardes` (
+  `machine` varchar(128) NOT NULL,
+  `chemin` varchar(512) NOT NULL,
+  `pourquoi` varchar(500) NOT NULL,
+  `par` varchar(128) NOT NULL,
+  `posee_le` datetime NOT NULL,
+  `expire_le` datetime,
+  PRIMARY KEY (`machine`,`chemin`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
 DROP TABLE IF EXISTS `handoffs`;
 CREATE TABLE `handoffs` (
@@ -263,6 +385,119 @@ CREATE TABLE `projects` (
   `updated_at` datetime NOT NULL,
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+DROP TABLE IF EXISTS `questions`;
+CREATE TABLE `questions` (
+  `id` int NOT NULL AUTO_INCREMENT,
+  `formulaire` int NOT NULL,
+  `rang` int NOT NULL,
+  `fiche` varchar(32) NOT NULL,
+  `point` varchar(64),
+  `entete` varchar(12) NOT NULL,
+  `question` text NOT NULL,
+  `multiple` tinyint NOT NULL DEFAULT '0',
+  `options` text NOT NULL,
+  `contexte_code` text NOT NULL,
+  `contexte_donnees` text NOT NULL,
+  `contexte_tranche` text NOT NULL,
+  `premisse_verifiee` tinyint NOT NULL DEFAULT '0',
+  `image` varchar(64),
+  `etat` enum('ouverte','repondue','retiree') NOT NULL DEFAULT 'ouverte',
+  `choix` varchar(64),
+  `libre` text,
+  `repondue_par` varchar(128),
+  `repondue_le` datetime,
+  `reportee_le` datetime,
+  `retiree_le` datetime,
+  PRIMARY KEY (`id`),
+  KEY `formulaire` (`formulaire`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+DROP TABLE IF EXISTS `questions_brouillons`;
+CREATE TABLE `questions_brouillons` (
+  `id` int NOT NULL AUTO_INCREMENT,
+  `par` varchar(128) NOT NULL,
+  `projet` varchar(128),
+  `version` int NOT NULL,
+  `etat` varchar(16) NOT NULL,
+  `geste` char(32) NOT NULL,
+  `cree_le` datetime NOT NULL,
+  `change_le` datetime NOT NULL,
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+DROP TABLE IF EXISTS `questions_brouillons_invitations`;
+CREATE TABLE `questions_brouillons_invitations` (
+  `id` int NOT NULL AUTO_INCREMENT,
+  `brouillon` int NOT NULL,
+  `claim` varchar(128) NOT NULL,
+  `claim_actif` varchar(128),
+  `par` varchar(128) NOT NULL,
+  `quand` datetime NOT NULL,
+  `retiree_le` datetime,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `brouillon_claim_actif` (`brouillon`,`claim_actif`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+DROP TABLE IF EXISTS `questions_brouillons_notes`;
+CREATE TABLE `questions_brouillons_notes` (
+  `id` int NOT NULL AUTO_INCREMENT,
+  `brouillon` int NOT NULL,
+  `version` int NOT NULL,
+  `claim` varchar(128) NOT NULL,
+  `invitation` int NOT NULL,
+  `genre` varchar(16) NOT NULL,
+  `texte` text,
+  `quand` datetime NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `brouillon_version` (`brouillon`,`version`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+DROP TABLE IF EXISTS `questions_brouillons_remplacements`;
+CREATE TABLE `questions_brouillons_remplacements` (
+  `id` int NOT NULL AUTO_INCREMENT,
+  `note` int NOT NULL,
+  `brouillon` int NOT NULL,
+  `version` int NOT NULL,
+  `rang` int NOT NULL,
+  `contenu` longtext NOT NULL,
+  `sort` varchar(16) NOT NULL,
+  `motif` varchar(500),
+  `quand` datetime NOT NULL,
+  `tranchee_le` datetime,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `note` (`note`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+DROP TABLE IF EXISTS `questions_brouillons_versions`;
+CREATE TABLE `questions_brouillons_versions` (
+  `id` int NOT NULL AUTO_INCREMENT,
+  `brouillon` int NOT NULL,
+  `version` int NOT NULL,
+  `contenu` longtext NOT NULL,
+  `pese` varchar(255) NOT NULL,
+  `empreinte` char(64) NOT NULL,
+  `par` varchar(128) NOT NULL,
+  `quand` datetime NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `brouillon_version` (`brouillon`,`version`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+DROP TABLE IF EXISTS `questions_formulaires`;
+CREATE TABLE `questions_formulaires` (
+  `id` int NOT NULL AUTO_INCREMENT,
+  `par` varchar(128) NOT NULL,
+  `projet` varchar(128),
+  `creee_le` datetime NOT NULL,
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+DROP TABLE IF EXISTS `questions_poses`;
+CREATE TABLE `questions_poses` (
+  `id` int NOT NULL AUTO_INCREMENT,
+  `formulaire` int NOT NULL,
+  `brouillon` int,
+  `version` int,
+  `pese` varchar(255) NOT NULL,
+  `par` varchar(128) NOT NULL,
+  `quand` datetime NOT NULL,
+  `relectures` text,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `brouillon` (`brouillon`),
+  UNIQUE KEY `formulaire` (`formulaire`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
 DROP TABLE IF EXISTS `sessions`;
 CREATE TABLE `sessions` (
   `sess_id` varchar(128) NOT NULL,
@@ -301,6 +536,26 @@ CREATE TABLE `sessions_archive` (
   `notes` text,
   `archived_at` datetime NOT NULL,
   PRIMARY KEY (`sess_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+DROP TABLE IF EXISTS `signal_cles`;
+CREATE TABLE `signal_cles` (
+  `cle` char(64) NOT NULL,
+  `sig_id` varchar(128) NOT NULL,
+  `contenu` char(64) NOT NULL,
+  `geste` char(32) NOT NULL,
+  `quand` datetime NOT NULL,
+  PRIMARY KEY (`cle`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+DROP TABLE IF EXISTS `signal_etats`;
+CREATE TABLE `signal_etats` (
+  `id` int NOT NULL AUTO_INCREMENT,
+  `sig_id` varchar(128) NOT NULL,
+  `etat` enum('vu','en_cours','traite') NOT NULL,
+  `par` varchar(128) NOT NULL,
+  `lien` varchar(255),
+  `quand` datetime NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `sig_etat_par` (`sig_id`,`etat`,`par`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
 DROP TABLE IF EXISTS `signals`;
 CREATE TABLE `signals` (

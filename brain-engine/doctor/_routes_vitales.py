@@ -14,7 +14,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-# `/infra` en est sorti le 29/09 : la route est retirée (brain#294).
+# `/infra` en est sorti le 29/09 : la route est retirée.
 VITALES = ("/health", "/agents", "/focus", "/bsi/claims", "/workflows",
            "/state", "/visualize")
 

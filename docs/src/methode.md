@@ -171,6 +171,29 @@ Le résumé de `dev/autonome` est aussi ce que le moteur sert sur `/workflows`
 
 ---
 
+## La porte avant la PR
+
+Sans runner, rien ne lance tes essais à ta place. La porte fait que ni toi ni ton brain
+ne pouvez les oublier. Un dépôt la déclare par un script versionné, `tools/porte.sh`,
+lancé depuis sa racine : sortie 0, les essais sont verts. Un dépôt sans ce script n'est
+pas concerné.
+
+Depuis le dépôt du projet :
+
+```bash
+python3 <brain>/scripts/porte.py brancher   # une fois par clone : le hook pre-push
+python3 <brain>/scripts/porte.py passer     # lance la porte sur le commit courant
+python3 <brain>/scripts/porte.py verifier   # ce commit l'a-t-il passée ?
+```
+
+La preuve vaut pour **un commit** : un commit de plus, et il faut la repasser. Sans elle,
+le push de la branche est refusé. Le garde des commandes refuse aussi à l'agent
+`git push --no-verify`, qui sauterait le hook.
+
+Elle empêche l'oubli, pas la triche : qui a le droit d'écriture peut la contourner.
+
+---
+
 ## Les gardes qui tiennent les workers
 
 Un worker travaille sans que tu voies chaque geste. Trois gardes livrés posent

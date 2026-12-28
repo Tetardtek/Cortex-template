@@ -227,7 +227,8 @@ def lire(chemin: Path, maintenant: datetime) -> tuple[int, str]:
     if etat["resultat"] == "plus récente":
         if etat.get("source") == "paquet":
             return 1, (f"🆕 v{etat['amont']} est disponible (tu es en {etat['locale']}) — "
-                       "quand tu veux : pipx upgrade brain-cortex, puis brain init <nom> <dossier>")
+                       "quand tu veux : pipx upgrade brain-cortex, puis brain init <nom> <dossier> "
+                       "(les gestes autour : docs/mettre-a-jour.md)")
         return 1, (f"🆕 v{etat['amont']} est disponible (tu es en {etat['locale']}) — "
                    f"quand tu veux : {PAGE}")
     succes = etat.get("succes")

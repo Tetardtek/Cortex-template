@@ -33,7 +33,7 @@ from pathlib import Path
 
 RACINE = Path(__file__).resolve().parent.parent
 BRIQUES = ["persistance", "modele", "traces", "bsi",
-           "recherche", "indexation", "zones"]
+           "recherche", "indexation", "zones", "file", "demandes", "questions"]
 
 # Le SOCLE n'est pas un module, c'est un ENSEMBLE : les ponts vers l'extérieur.
 # `persistance` mène à la base, `modele` au modèle d'embedding. Aucun des deux ne
@@ -162,7 +162,7 @@ def createurs(brain: Path) -> dict[str, list[str]]:
     rouge sur une chose qui marche ne protège plus rien.
 
     Puis chercher `CREATE TABLE` dans *tout* le brain a rendu 94 sources pour
-    `claims` — dont la première était `brain-db-backup/brain-2026-08-11.sql`.
+    `claims` — dont la première était `brain-db-backup/brain-<date>.sql`.
     Un dump de sauvegarde n'installe rien chez personne. Le vert était acquis
     d'avance, et **un contrôle qui ne peut pas rougir ne mesure rien**.
 
@@ -199,7 +199,7 @@ def chemins_devines(brique: str) -> set[str]:
     """Les appels par lesquels un module DEVINERAIT où sont les données.
 
     ⚠️ Ce contrôle vient d'un incident voisin, pas d'une idée. Le 09/10/09, la
-    session régie a trouvé que `cargo test` écrivait dans le `~/.config` réel
+    session a trouvé que `cargo test` écrivait dans le `~/.config` réel
     de l'owner — trois fois, dont un `impl Default` qui rouvrait un vrai tirage à
     chaque exécution des tests. Un bug qu'il avait signalé comme un défaut
     produit le 14/08 venait de la suite de tests.
@@ -210,9 +210,8 @@ def chemins_devines(brique: str) -> set[str]:
     programme qui déduit où vivent les données de sa position sur le disque.
 
     Mesuré avant d'écrire ce contrôle : zéro devinette dans les sept briques, et
-    zéro fichier touché chez l'utilisateur par la suite de tests (579 321
-    fichiers relevés avant/après, 13 modifiés, tous appartenant à Spotify qui
-    tournait en fond).
+    zéro fichier touché chez l'utilisateur par la suite de tests (relevé
+    avant/après).
 
     On mesure la **cause** — deviner un chemin — plutôt que le symptôme, qui
     demanderait de relever tout le disque à chaque exécution.

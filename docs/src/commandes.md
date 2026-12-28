@@ -33,6 +33,24 @@ l'aide apparaît ici à la génération suivante.
 - **`brain migrer`** fait passer un brain cloné par git au paquet, une fois.
   `--a-blanc` d'abord.
 
+## Tes propres verbes
+
+La table ci-dessus est celle du programme. Ton brain peut avoir les siens : un
+script à toi devient un verbe en se déclarant dans `instance/commandes.yml`.
+
+```yaml
+verbes:
+  sauvegarder:
+    script: instance/commandes/sauvegarder.sh   # relatif au dossier du brain
+    aide: "copie mes notes sur le disque externe"
+```
+
+- `brain <ton-verbe>` le lance (ici, `sauvegarder`), avec tes arguments ; son
+  code de sortie est le sien. `.py` passe par le python du brain, le reste par `bash`.
+- `brain --help` les montre à part, sous « Les verbes de cette instance ».
+- Un verbe du programme ne se reprend pas : la déclaration est ignorée, et
+  l'aide le dit. Un script absent se dit, il ne se lance pas.
+
 ## La langue des commandes
 
 Une convention, tenue partout — pour que la commande ne devienne pas un

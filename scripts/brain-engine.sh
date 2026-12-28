@@ -794,6 +794,31 @@ Persistent=true
 [Install]
 WantedBy=timers.target
 SVCEOF
+    # La charge de la machine, relevée toutes les 30 s dans un fichier local
+    # (~/.local/state/brain/charge.jsonl, un tampon de 3 jours) : les pilotes y
+    # liront les vraies limites au lieu de les juger à l'œil. Pas dans Dolt :
+    # des mesures d'une machine, pas des décisions (tranché par l'owner)
+    cat > "$unites/brain-charge.service" << SVCEOF
+[Unit]
+Description=Brain — un relevé de la charge de la machine (pression, mémoire, compilations)
+
+[Service]
+Type=oneshot
+ExecStart=$py $PROGRAMME/scripts/charge.py --relever
+Nice=10
+SVCEOF
+    cat > "$unites/brain-charge.timer" << SVCEOF
+[Unit]
+Description=Brain — relever la charge de la machine toutes les 30 s
+
+[Timer]
+OnStartupSec=1min
+OnUnitActiveSec=30s
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target
+SVCEOF
   fi
 }
 
@@ -911,7 +936,7 @@ cmd_install_systemd() {
   # copie par passage empilerait des sauvegardes identiques.
   local u horodate
   horodate=$(date +%Y%m%d%H%M%S)
-  for u in brain-engine.service brain-mcp.service brain-embed.service brain-embed.timer brain-maj.service brain-maj.timer; do
+  for u in brain-engine.service brain-mcp.service brain-embed.service brain-embed.timer brain-maj.service brain-maj.timer brain-charge.service brain-charge.timer; do
     [[ -f "$unites/$u" ]] && cp "$unites/$u" "$unites/$u.avant-$horodate"
   done
   case "$(service_de_la_base)" in
@@ -929,7 +954,7 @@ cmd_install_systemd() {
   ecrire_unites "$unites" "$mode" "$port" "$py"
   poser_la_commande_brain
 
-  for u in brain-engine.service brain-mcp.service brain-embed.service brain-embed.timer brain-maj.service brain-maj.timer; do
+  for u in brain-engine.service brain-mcp.service brain-embed.service brain-embed.timer brain-maj.service brain-maj.timer brain-charge.service brain-charge.timer; do
     garder_si_changee "$unites/$u" "$horodate"
   done
 
@@ -981,6 +1006,8 @@ cmd_install_systemd() {
   if [[ "$mode" != "demo" ]]; then
     systemctl --user enable --now brain-maj.timer
     ok "versions de l'amont : brain-maj.timer (une fois par jour) — le briefing dit quand une version plus récente existe"
+    systemctl --user enable --now brain-charge.timer
+    ok "charge de la machine : brain-charge.timer (toutes les 30 s) — brain charge pour la lire"
     # Un brain servi par le paquet n'a pas d'amont git : la piste le menait à un `brain maj`
     # sans ancêtre commun, et aux tags du gabarit dans son dépôt (issue #2).
     if [[ "$PROGRAMME" == "$BRAIN_ROOT" ]]; then
@@ -1000,6 +1027,7 @@ case "$cmd" in
   start)   cmd_start "$@" ;;
   stop)    cmd_stop ;;
   status)  cmd_status ;;
+  unites)  verifier_unites ;;   # les unités installées sont-elles celles de cette version ?
   embed)   cmd_embed ;;
   logs)    cmd_logs "$@" ;;
   install) cmd_install "$@" ;;

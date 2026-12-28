@@ -9,7 +9,7 @@ ensemble. Ce qui pourrirait en silence sans lui :
 
     un dossier de liste sans fiche     personne ne sait à quel projet il appartient
     deux projets, un même préfixe      deux listes qui se lisent l'une l'autre
-    une fiche au mauvais préfixe       `DC-3.md` dans le dossier d'un autre projet
+    une fiche au mauvais préfixe       `AB-3.md` dans le dossier d'un autre projet
     un palier sans liste, ou inconnu   un lancement autonome sur rien (BRAIN-079)
     un dépôt illisible                 des issues sans maison
     un projet archivé, une fiche       une liste qu'on dit gelée, et qui ne l'est pas

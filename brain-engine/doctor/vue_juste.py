@@ -37,7 +37,9 @@ contrôlé s'il va bien ne contrôle rien.
     non suivi          un fichier de `noyau/` que git ne suit pas : un agent que le
                        tronc a retiré et qu'une fusion sur le noyau verrouillé n'a pas
                        pu effacer — elle sort en 0 (mesuré le 3/10)
-    verrou             une posture qui refuse le kernel et un `noyau/` modifiable
+    verrou             une posture qui refuse le kernel et un `noyau/` modifiable — sauf servi par
+                       le paquet : `noyau/` est un lien vers le programme installé, que pipx
+                       remplace ; `brain vue` ne l'y verrouille plus
 
 Le verrou se lit par le `serve.py` du brain, la même source que `brain vue` ; s'il
 ne s'importe pas, le verrou n'est pas jugé, et c'est dit.
@@ -53,6 +55,9 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _programme_a_part import programme_a_part  # noqa: E402 — le programme installé à part
 
 CALCULES = {Path("CATALOG.yml")}
 COMPLEMENT = ".complement.md"
@@ -189,6 +194,8 @@ def ecarts(brain: Path) -> list[str]:
 
 def verrou(brain: Path) -> tuple[str | None, str]:
     """(écart ou None, note). La posture par `serve.py`, comme `brain vue`."""
+    if programme_a_part(brain / "noyau") is not None:
+        return None, "noyau/ est celui du programme installé : pas de verrou à juger"
     sys.path.insert(0, str(brain / "brain-engine"))
     try:
         import serve

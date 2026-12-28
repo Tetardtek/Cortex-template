@@ -2,7 +2,7 @@
 # brain-distribuable: oui
 """Le garde des commandes — hook Claude Code `PreToolUse` sur `Bash`.
 
-Trois gestes ont coûté un incident chacun ; un quatrième en aurait coûté un. Une règle écrite dans la mémoire se
+Quatre gestes qui coûtent un incident. Une règle écrite dans la mémoire se
 lit ou ne se lit pas ; un hook, lui, est là au moment où la commande part.
 
     rm avec un motif dans workspace/scratch/    30/09 — `rm -f workspace/scratch/pr-*.md`
@@ -10,9 +10,8 @@ lit ou ne se lit pas ; un hook, lui, est là au moment où la commande part.
     git add -A (ou . , :/) dans le brain         09-10/09 — l'index est partagé entre les
                                                 sessions, et `-A` stage le disque, pointeur
                                                 de sous-module compris
-    source / . / sh sur MYSECRETS                28/09 — ses lignes se sont exécutées, et
-                                                deux fragments d'un mot de passe ont
-                                                paru dans la conversation
+    source / . / sh sur MYSECRETS                ses lignes s'exécutent, et une valeur
+                                                peut paraître dans la conversation
     grep -r / rg / find -type f sur un dossier   6/10, mesuré — la vue `agents/` : 63 liens
       fait de liens, sans suivre les liens      sur 68, invisibles ; « rien trouvé » sans
                                                 le dire
@@ -20,6 +19,9 @@ lit ou ne se lit pas ; un hook, lui, est là au moment où la commande part.
                                                 le lien par un fichier : sur `agents/`, une
                                                 vue ignorée par git, l'écriture sort de git
                                                 en silence et le noyau ne bouge pas
+
+    git push --no-verify, là où le dépôt        17/12, demandé par l'owner — il sauterait la porte,
+      a une porte (tools/porte.sh)              les essais verts sur ce commit
 
     python3 scripts/garde-commandes.py hook     ← l'entrée du hook (JSON sur stdin)
     python3 scripts/garde-commandes.py juger "<commande>" [--cwd <dossier>]
@@ -34,7 +36,7 @@ n'est pas un brain : le brain jugé est celui de la commande — `BRAIN_ROOT`,
 sinon le dossier courant en remontant jusqu'à `brain-compose.local.yml`,
 sinon le brain déclaré par `brain init` (`brain-engine/donnees.py`, la même
 découverte que tout le programme). Sans brain trouvé, `rm` dans
-`workspace/scratch/` et `git add -A` ne sont pas jugés ; les trois autres
+`workspace/scratch/` et `git add -A` ne sont pas jugés ; les quatre autres
 gestes, si.
 
 `brain init` (et `brain maj`) le posent dans les réglages DU PROJET
@@ -50,7 +52,7 @@ le dossier courant des suivantes. Le dépôt d'un `git add` se demande à git
 
 ── Ce qu'il ne fait pas, et le dit ─────────────────────────────────────────
 
-Il ne juge que ces cinq motifs. Une commande qu'il ne sait pas découper, ou
+Il ne juge que ces six motifs. Une commande qu'il ne sait pas découper, ou
 sa propre erreur, la laisse passer : un garde qui plante ne doit pas arrêter
 tout le travail. Il ne voit pas non plus ce que le shell ne lui montre pas
 (`find … -delete`, un `bash -c` imbriqué) — ce n'est pas un pare-feu, c'est la
@@ -214,6 +216,16 @@ def est_le_brain(dossier: Path, brain: Path | None) -> bool:
     return ici is not None and ici == lui
 
 
+def porte_declaree(depot: Path) -> bool:
+    """Ce dépôt a-t-il une porte, `tools/porte.sh`, à sa racine ?"""
+    try:
+        r = subprocess.run(['git', '-C', str(depot), 'rev-parse', '--show-toplevel'],
+                           capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return r.returncode == 0 and (Path(r.stdout.strip()) / 'tools' / 'porte.sh').is_file()
+
+
 def fait_de_liens(dossier: Path) -> bool:
     """Un dossier dont la plupart des entrées sont des liens — la vue `agents/` :
     une recherche qui ne suit pas les liens n'y voit que les autres."""
@@ -288,6 +300,13 @@ def juger(ligne: str, cwd: Path, brain: Path | None = None) -> str | None:
                     i += 2
                 else:
                     i += 1
+            if i < len(args) and args[i] == 'push' and porte_declaree(depot):
+                sauts = [o for o in args[i + 1:] if len(o) > 5 and '--no-verify'.startswith(o)]
+                sauts += [o for o in args[:i] if o.lower().startswith('core.hookspath=')]
+                if sauts:
+                    return (f"`git push` avec `{sauts[0]}` — il saute la porte de ce dépôt (tools/porte.sh) : "
+                            f"des essais verts sur ce commit, ou pas de push. Passer la porte : "
+                            f"`python3 scripts/porte.py passer --depot {depot}` (depuis le brain).")
             if i < len(args) and args[i] == 'add':
                 options = args[i + 1:]
                 tout = [o for o in options if o in TOUT_STAGER
@@ -317,7 +336,7 @@ def juger(ligne: str, cwd: Path, brain: Path | None = None) -> str | None:
 
         if nom in EXECUTENT and any('MYSECRETS' in a for a in args):
             return (f"`{nom}` sur MYSECRETS — ses lignes s'exécuteraient, et ce qu'elles "
-                    f"affichent arriverait dans la conversation (28/09). Pour une clé : "
+                    f"affichent arriverait dans la conversation. Pour une clé : "
                     f"`grep -m1 '^CLE=' …/MYSECRETS | cut -d= -f2-`, sans l'afficher.")
     return None
 

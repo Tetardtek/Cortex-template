@@ -35,7 +35,7 @@ mesuré le 26/09. La plage `<ancre>..HEAD` ne veut pas dire
 « écrits après l'ancre » : elle veut dire **« non atteignables depuis l'ancre »**.
 
 Fusionner `main` dans `dev/myeline` a fait apparaître **20 commits datés des 3 et
-4 septembre**, écrits AVANT que la règle existe — l'ancre `39e261c` est elle-même
+4 septembre**, écrits AVANT que la règle existe — l'ancre est elle-même
 datée du 05/09 et porte le message « la convention de commit parle AVANT le
 commit ». Ces commits vivaient sur une branche jamais fusionnée : ils ne sont
 ancêtres de rien, donc la plage les prenait. **Une référence de graphe employée
@@ -114,28 +114,33 @@ def fusion_pure(racine: Path, sha: str, parents: str) -> bool:
 
     🔴 L'exemption s'arrete la, et c'est le point : un merge qui RESOUT un
     conflit ecrit du contenu. Celui-la doit dire quel scribe le possede, comme
-    n'importe quel autre commit. On le distingue en comparant l'arbre du merge
-    a celui de CHACUN de ses parents — `git diff-tree` sans option de fusion ne
-    montre rien pour une fusion triviale, et montre la resolution sinon.
+    n'importe quel autre commit. On le distingue en REJOUANT la fusion : si git
+    la refait seul et retombe sur le meme arbre, elle n'a rien decide.
 
     Sans cette restriction, l'exemption deviendrait une porte : il suffirait de
     faire passer un changement dans un commit de fusion pour echapper a la
     regle.
     """
-    if len(parents.split()) < 2:
-        return False
-    # `--cc` est le diff COMBINE : il ne montre que ce que la fusion a decide
-    # elle-meme, c'est-a-dire la resolution de conflit. Vide = elle n'a rien
-    # decide, elle a cousu.
+    if len(parents.split()) != 2:
+        return False                    # une pieuvre ne se rejoue pas : jugee
+    # 🔴 Le 25/10 : l'ancien critere, `diff-tree --cc --name-only`,
+    # nomme tout fichier que les DEUX branches ont touche, meme quand git les a
+    # coudus seul. `test_brain_engine.py` est touche par presque chaque PR :
+    # neuf fusions rougissaient sans avoir rien ecrit (leur `--cc -p` est vide),
+    # et une exemption nommee avait ete accordee sur ce faux constat.
+    # `--cc -p` ne suffit pas non plus : un conflit tranche en gardant UN cote
+    # y est vide, alors que la fusion a decide.
     #
-    # ⚠️ Premier jet : `git diff <parent> <sha>` pour chaque parent. C'est faux
-    # et ca ne mord jamais — le diff contre le premier parent porte TOUT ce que
-    # la branche apporte, donc il n'est jamais vide. Le commentaire annoncait
-    # deja `diff-tree`, l'implementation faisait autre chose. Verifie dans les
-    # deux sens avant de le croire : 0 fichier sur nos fusions triviales,
-    # 1 fichier sur `8ede95d` qui a resolu un conflit.
-    return not git(racine, "diff-tree", "--cc", "--name-only",
-                   "--no-commit-id", sha).strip()
+    # Le critere : REJOUER la fusion. Si git la fait seul, sans conflit, et
+    # obtient l'arbre exact du commit, la fusion n'a rien decide — elle a cousu.
+    # Un conflit (rc 1), un arbre different (une ligne ajoutee), une erreur
+    # (un git trop vieux pour `--write-tree`, < 2.38) : elle a decide, ou on ne
+    # sait pas — elle est jugee, jamais exemptee par defaut.
+    p1, p2 = parents.split()
+    r = subprocess.run(["git", "-C", str(racine), "merge-tree", "--write-tree", p1, p2],
+                       capture_output=True, text=True)
+    return (r.returncode == 0 and r.stdout.split()[:1]
+            == [git(racine, "rev-parse", f"{sha}^{{tree}}")])
 
 
 _ok = _ko = 0
@@ -176,9 +181,9 @@ def plancher_lisible(racine: Path, depuis: str) -> str:
 def exemptions(racine: Path, fichier: Path) -> tuple[dict[str, str], list[str]]:
     """(sha complet → raison, erreurs) — les exemptions NOMMÉES. Pur à git près.
 
-    Tranché par l'owner le 27/09, pour la fusion #86 : l'historique partagé ne se
-    réécrit pas, et un rouge permanent se ignore — une exemption nommée est
-    « plus élégante et moins rigide ». Pour qu'elle ne devienne pas une porte,
+    Tranché par l'owner : l'historique partagé ne se
+    réécrit pas, et un rouge permanent s'ignore — d'où une exemption nommée.
+    Pour qu'elle ne devienne pas une porte,
     trois refus : un SHA qui n'est pas complet (40 caractères — un préfixe
     pourrait finir par en désigner un autre), une ligne sans raison, un commit
     introuvable dans ce dépôt (une exemption périmée ne doit pas dormir).
@@ -273,7 +278,7 @@ def auto_epreuve() -> None:
 
         subprocess.run(["git", "init", "-q", "-b", "main", str(r)], check=True)
         commit("scribe: la base", "2026-09-01T10:00:00", "a.md")
-        # L ANCRE, datee du 05/09 comme la vraie (39e261c).
+        # L ANCRE, datee du 05/09 comme la vraie.
         commit("fix: la convention parle AVANT le commit", "2026-09-05T10:00:00",
                "b.md")
         ancre = git(r, "rev-parse", "HEAD")
@@ -344,6 +349,70 @@ def auto_epreuve() -> None:
         fichier.write_text("0" * 40 + " un commit qui n'existe pas\n", encoding="utf-8")
         verifie("une exemption vers un commit introuvable est refusée",
                 len(exemptions(r, fichier)[1]), 1)
+
+    # ── Une fusion PURE, rejouée — le 25/10 ─────────────────────────────────
+    # Quatre fusions, et la deuxième est celle qui manquait : deux branches qui
+    # touchent le MÊME fichier, cousu par git seul. L'ancien critère la jugeait.
+    with tempfile.TemporaryDirectory(prefix="temoin-fusion-") as tmp:
+        r = Path(tmp)
+        env = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t",
+                   GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t")
+
+        def g(*args: str) -> None:
+            subprocess.run(["git", "-C", str(r), *args], check=False, env=env,
+                           capture_output=True)
+
+        def ecrire(ligne: int, texte: str) -> None:
+            lignes = (r / "f").read_text(encoding="utf-8").splitlines()
+            lignes[ligne] = texte
+            (r / "f").write_text("\n".join(lignes) + "\n", encoding="utf-8")
+
+        def branche(nom: str, ligne: int, texte: str) -> None:
+            g("checkout", "-q", "-b", nom, "main")
+            ecrire(ligne, texte)
+            g("commit", "-q", "-am", nom)
+            g("checkout", "-q", "main")
+
+        def pure() -> bool:
+            sha = git(r, "rev-parse", "HEAD")
+            return fusion_pure(r, sha, git(r, "log", "-1", "--format=%P", sha))
+
+        g("init", "-q", "-b", "main")
+        (r / "f").write_text("".join(f"{i}\n" for i in range(40)), encoding="utf-8")
+        (r / "g").write_text("g\n", encoding="utf-8")
+        g("add", "f", "g")
+        g("commit", "-q", "-m", "base")
+
+        (r / "g").write_text("autre\n", encoding="utf-8")
+        g("checkout", "-q", "-b", "un-seul")
+        g("commit", "-q", "-am", "un-seul")
+        g("checkout", "-q", "main")
+        ecrire(5, "main")
+        g("commit", "-q", "-am", "main")
+        g("merge", "-q", "--no-ff", "un-seul", "-m", "un seul côté touche f")
+        verifie("une fusion où un seul côté touche le fichier est pure", pure(), True)
+
+        branche("haut", 2, "HAUT")
+        branche("bas", 38, "BAS")
+        g("merge", "-q", "--no-ff", "haut", "-m", "haut")
+        g("merge", "-q", "--no-ff", "bas", "-m", "les deux côtés touchent f")
+        verifie("deux côtés qui touchent le MÊME fichier, cousus par git : pure",
+                pure(), True)
+
+        branche("milieu", 20, "MILIEU")
+        g("merge", "-q", "--no-ff", "--no-commit", "milieu")
+        ecrire(30, "AJOUT DE LA FUSION")
+        g("commit", "-q", "-am", "la fusion ajoute une ligne")
+        verifie("une fusion qui AJOUTE du contenu n'est pas pure", pure(), False)
+
+        branche("x", 25, "X")
+        ecrire(25, "Y")
+        g("commit", "-q", "-am", "y")
+        g("merge", "-q", "--no-ff", "x")
+        g("checkout", "--ours", "f")
+        g("commit", "-q", "-am", "conflit tranché en gardant un côté")
+        verifie("un conflit tranché en gardant UN côté n'est pas pure "
+                "(son `--cc -p` est vide)", pure(), False)
 
 
 def main() -> int:

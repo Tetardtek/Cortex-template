@@ -850,7 +850,7 @@ def main():
     #
     # Vérifié ligne à ligne avant de couper, jamais par cardinal : 32 handoffs,
     # 2 signals et 54 sessions, tous présents dans Dolt — zéro absent. Gelé dans
-    # `brain-db-backup/sqlite-fossile-20260906.db`, versionné et poussé.
+    # `brain-db-backup/sqlite-fossile-<date>.db`, versionné et poussé.
     #
     # SQLite reste le chemin nominal d'un fork qui n'a pas Dolt : la branche
     # n'est pas retirée, elle est conditionnée.

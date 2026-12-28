@@ -29,6 +29,10 @@ SUITES = [
     ("test_persistance.py", "--dolt"),
     ("test_traces.py", "--dolt"),
     ("test_bsi.py", False),
+    ("test_file.py", False),
+    ("test_demandes.py", False),
+    ("test_questions.py", "--brain"),
+    ("test_contrat.py", False),
     ("test_recherche.py", "--dolt"),
     ("test_indexation.py", False),
     ("test_zones.py", "--brain"),
@@ -55,6 +59,14 @@ def pourquoi_abstenue(exc: BaseException) -> str:
     return f"{type(exc).__name__} : {str(exc)[:90]}"
 
 
+def non_livre(fichier: str, racine: Path) -> bool:
+    """Un brain livré n'emporte ni `test_contrat.py` ni les dossiers qu'il relie. Dans le dépôt du
+    CORE (il porte `tools/brain_doctor.py`), son absence est une perte : l'essai se lance, et rougit.
+    Un dossier `tools/` ne suffit pas à le reconnaître : un brain livré en a un aussi. Pur au disque près."""
+    return (fichier == "test_contrat.py" and not (racine / "core" / fichier).is_file()
+            and not (racine / "tools" / "brain_doctor.py").is_file())
+
+
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -76,6 +88,9 @@ def main() -> int:
     for fichier, besoin in SUITES:
         if besoin == "requis" and not brain:
             print(f"  ⏭  {fichier:<22} demande --brain")
+            continue
+        if non_livre(fichier, RACINE):
+            print(f"  ⏭  {fichier:<22} demande les dossiers du contrat (`contrat/garanties/`)")
             continue
         commande = [sys.executable, str(ICI / fichier)]
         if brain and besoin in ("--dolt", "--brain", "requis"):

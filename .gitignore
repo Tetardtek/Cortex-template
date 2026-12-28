@@ -9,8 +9,10 @@ brain-engine/.venv/
 # Chaque satellite est un dossier à toi : son dépôt l'ignore, sauf ce que le
 # gabarit y livre (README, modèles). Tu le versionnes à part — docs/satellites.md.
 profil/*
+!profil/.gitignore
 !profil/CLAUDE.md.example
 !profil/README.md
+!profil/forge-locale.exemple.md
 !profil/identity.exemple/
 profil/identity.exemple/*
 !profil/identity.exemple/INDEX.md

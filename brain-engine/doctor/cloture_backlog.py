@@ -1,9 +1,7 @@
 #!/usr/bin/env python3
 """Un item soldé dit-il ce qu'il a mesuré, et ce qui le tient ?
 
-Demande de l'owner le 05/09 : *« on doit trouver un garde-fou pour marquer quand
-c'est clos absolument, c'est une perte de temps sinon — peut-être qu'il faudrait
-un rapport de clôture »*.
+Un item clos sans rapport de clôture fait perdre le temps qu'il devait gagner.
 
 Le défaut est symétrique, et les deux moitiés ont été commises le même jour :
 
@@ -119,7 +117,7 @@ def a_son_rapport(suite: str) -> bool:
     # ce que le contrôle demandait.
     #
     # Et le champ peut porter quelques mots avant ses deux-points : « mesuré sur le runner
-    # (PR #83, fermée) : … » — le rapport de BS-32, complet, compté « sans rapport » faute
+    # (PR #83, fermée) : … » — le rapport de AB-32, complet, compté « sans rapport » faute
     # de la chaîne `mesuré :` (15/10). Jusqu'à ses deux-points, sans franchir un `·` (le
     # séparateur des champs) ni d'autres deux-points, et pas plus loin que CHAMP.
     nu = re.sub(r"\s+", " ", suite.replace("**", "").replace("`", "")

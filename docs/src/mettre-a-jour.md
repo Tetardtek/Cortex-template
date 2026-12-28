@@ -143,11 +143,29 @@ Installé avec `--sans-service` : `bash scripts/brain-engine.sh stop`, puis `sta
 
 **5. Suivre le schéma de la base**
 
-Le schéma sait ajouter une table chez toi, jamais en retirer une. Quand une
-version retire des tables, `brain schema` les retire de ta base :
+`brain maj` ne touche pas à ta base : il dit ce qui lui manque. Une version ajoute
+des tables et des colonnes ; tant que tu ne les as pas, les commandes qui s'en servent
+restent fermées. La base doit tourner, puis, dans **ton** terminal (une session
+d'agent est refusée) :
 
 ```bash
-brain schema                 # à blanc : la base visée, et ce qui partirait
+brain schema                 # à blanc : ce qui partirait, ce qui manque
+brain schema --completer     # à blanc : le détail, et la commande à lancer
+brain schema --completer --appliquer --empreinte <celle qui vient de s'afficher>
+```
+
+Rien n'est retiré ni modifié : des tables se créent, des colonnes s'ajoutent, chacune
+dans son commit. Ce que l'outil ne sait pas corriger (une colonne d'un autre type, un
+index qui manque), il le nomme. Avant le premier geste, il commite tout ce que ta base
+porte, et imprime ce commit : ce que tu avais y est.
+
+Arrête le moteur pendant ce temps, la base restant allumée, puis relance-le : il a lu
+l'ancienne forme de la base en démarrant, et personne d'autre n'écrit pendant
+l'opération. Interrompue, elle se relance : l'outil reprend où il en était.
+
+Une version retire aussi des tables. `brain schema` les liste, et :
+
+```bash
 brain schema --appliquer
 ```
 
@@ -208,13 +226,38 @@ tien, il prend la main.
 
 Installé par le paquet `brain-cortex`, ton dossier ne porte pas le programme :
 il n'y a rien à fusionner, et `brain maj` (qui fusionne un tag dans un fork) n'est
-pas le chemin. La version se reçoit en trois commandes :
+pas le chemin. La version se reçoit ainsi, depuis ton dossier :
 
 ```bash
+brain vue --deverrouiller          # d'abord, si ta version verrouille encore (voir dessous)
 pipx upgrade brain-cortex          # le programme : la nouvelle version, depuis l'index de l'installation
 brain init <nom> <dossier>         # le même nom, le même dossier qu'à l'installation
+brain schema --completer           # à blanc : ce qui manque à la base, et la commande à lancer
 brain doctor                       # le verdict : son code de sortie
 ```
+
+- **Pourquoi déverrouiller** : jusqu'à la 3.8.0, `brain init` mettait le noyau du programme <!-- docs-verite: permis -->
+  installé en lecture seule. Quand `pipx` passe par `uv` (il le choisit seul s'il le trouve),
+  il ne peut plus remplacer ces fichiers, et la commande `brain` disparaît. Les versions
+  suivantes ne posent plus ce verrou. Tes données ne sont pas touchées. Si c'est arrivé :
+
+  ```bash
+  chmod -R u+w "$(pipx environment --value PIPX_LOCAL_VENVS)/brain-cortex"
+  pipx uninstall brain-cortex
+  ```
+
+  puis refais `pipx install` comme au premier jour, et `brain init` avec le même nom et le
+  même dossier.
+- **`brain schema --completer`** se lit comme pour un fork, à l'étape « Suivre le schéma de
+  la base » : dans ton terminal, la base allumée. Il manque quelque chose : arrête le moteur
+  avant de lancer la commande affichée, et relance-le après, il a lu l'ancienne forme de la
+  base en démarrant.
+
+  ```bash
+  systemctl --user stop brain-engine      # sans service : bash scripts/brain-engine.sh stop
+  brain schema --completer --appliquer --empreinte <celle qui vient de s'afficher>
+  systemctl --user start brain-engine     # sans service : bash scripts/brain-engine.sh start
+  ```
 
 - **`pipx upgrade` garde l'index** donné à `pipx install` : il n'y a pas à le
   redonner. `pipx list` dit la version installée.

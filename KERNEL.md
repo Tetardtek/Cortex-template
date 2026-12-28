@@ -336,7 +336,7 @@ Toutes les conventions sont **orthogonales et complémentaires** — elles s'app
 | 2026-03-18 | kerneluser → identityShow ancré — deux couches orthogonales : identité/UX vs accès/données |
 | 2026-03-20 | BRAIN-044 — § Session type → zone access complété (15 types, 8 ajoutés) |
 | 2026-03-29 | BRAIN-047 — Sessions V2 : 15 types → 4 (work/brain/explore/pilote). Zone access simplifié. V1 archivée. |
-| 2026-04-24 | Conventions agents ajoutées — pointer vers `agents/_conventions.md` (triplet BRAIN-065/066/067 émergé en session pilote `sess-20260424-1438-pilote-drift-memoire`) |
+| 2026-04-24 | Conventions agents ajoutées — pointer vers `agents/_conventions.md` (triplet BRAIN-065/066/067 émergé en session pilote) |
 | 2026-04-01 | Sessions V2 extension — 5ème type "chill" : présence longue durée, wrap OFF, coach mode "présent", transition work→chill. |
 | 2026-09-07 | `learning` entre au registre : 6ᵉ type déclaré dans `CLAUDE.md` et `contexts/session-learning.yml` depuis le 18/05, absent de ce tableau. Zones reprises de son contexte, non inventées. |
 | 2026-10-03 | `agents/` devient une vue de `noyau/agents/` (le noyau livré) et `instance/agents/` (la surcharge de l'instance) ; le catalogue est calculé dans la vue. |

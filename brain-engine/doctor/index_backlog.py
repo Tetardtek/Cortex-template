@@ -36,7 +36,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _fiches  # noqa: E402 — la seule définition d'une fiche
 
-ETAT = {"livré": "✅", "pause": "⏸️", "ouvert": "·"}
+ETAT = {"livré": "✅", "pause": "⏸️", "ouvert": "·", "mandat": _fiches.MANDAT}
 
 
 def entete(texte: str) -> dict:
@@ -153,8 +153,14 @@ def generer(brain: Path, projet: str) -> str:
         lignes.append(f"| [{cle}]({Path(f.entrees[0].source).name}) | "
                       f"{ETAT[f.etat]}{(' ' + marques) if marques else ''} | "
                       f"{titre} | {str(origine).replace('|', '/')} |")
-    ouvertes = sum(1 for f in fiches.values() if f.etat != "livré")
-    lignes += ["", f"{len(fiches)} fiches · {ouvertes} non livrées.", ""]
+    # Un mandat (la fiche numéro 0) n'est pas du travail : il ne se compte ni parmi les fiches,
+    # ni parmi les non livrées — sinon il gonflerait le reste à faire pour toujours.
+    mandats = sum(1 for f in fiches.values() if f.etat == "mandat")
+    ouvertes = sum(1 for f in fiches.values() if f.etat not in ("livré", "mandat"))
+    bilan = f"{len(fiches) - mandats} fiches · {ouvertes} non livrées."
+    if mandats:                      # un au plus : la fiche numéro 0 (`_fiches.Entree.etat`)
+        bilan += " Un mandat."
+    lignes += ["", bilan, ""]
     return "\n".join(lignes)
 
 

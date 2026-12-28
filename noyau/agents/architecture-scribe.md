@@ -133,7 +133,7 @@ Mérite un ADR ? (oui / non / reformuler)
 - `BRAIN-*` → `profil/decisions/` (kernel, satellite brain-profil)
 - Autres préfixes → `projets/<nom-complet>/decisions/` (root brain)
 
-**Persistence Dolt obligatoire :** chaque ADR créée → INSERT row dans table `decisions` (id, title, project, scope, date, status, filename). (`brain-validate.sh` ne compare pas fichiers et base : il ne fait qu'un `COUNT(*)` de la table — un insert oublié ne sera pas détecté.)
+**Persistence Dolt obligatoire :** chaque ADR créée → INSERT row dans table `decisions` (id, title, project, scope, date, status, filename). (Aucun contrôle ne compare les fichiers et la table — un insert oublié ne sera pas détecté.)
 
 **Distribution (BRAIN-057 Phase 1) :** owner only. Phase 2 = distribution dans le gabarit après stabilisation d'usage (5 ADRs créées sans friction).
 
@@ -205,3 +205,4 @@ Ne pas invoquer si :
 | 2026-03-15 | Création — pipeline git-analyst → ADR, critères détection, validation humaine obligatoire |
 | 2026-04-14 | BRAIN-057 — convention nommage `<PROJECT>-NNN-slug` (BRAIN/<PROJET>), routing fichier par projet (profil/decisions vs projets/X/decisions), persistance Dolt obligatoire, tier owner-only Phase 1 |
 | 2026-10-04 | `brain-validate.sh` ne détecte pas la dérive fichier/base (simple COUNT) ; l'index des ADR BRAIN est généré par `index_decisions.py`, pas édité ; types de session V2 (`explore`) |
+| 2026-10-16 | La persistance ne cite plus de script de l'instance, absent chez un fork : aucun contrôle ne compare fichiers et table |

@@ -4,7 +4,7 @@
 
 Une seule règle, deux lecteurs : `bsi-signal.sh` (mon_instance) et
 `claude-boite.py`. Elle était recopiée dans les deux — la règle en deux
-exemplaires que combat —, relevé en relisant brain#87.
+exemplaires à éviter —, relevé en relecture.
 
 🔴 Elle se PLAINT. L'ancienne `mon_instance` rendait `inconnue@inconnue` sur toute
 erreur, sans un mot : `inbox` relevait une boîte qui n'existe pas et disait

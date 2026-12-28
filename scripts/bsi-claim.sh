@@ -3,7 +3,8 @@
 # bsi-claim.sh — Open/close claims via db.py (backend: sqlite ou dolt selon .env.local)
 #
 # Usage :
-#   bsi-claim.sh open  <sess_id> [--scope X] [--type X] [--zone X] [--mode X] [--story "X"] [--project X]
+#   bsi-claim.sh open  <sess_id> [--scope X] [--type X] [--zone X] [--mode X] [--story "X"] [--project X] [--parent <sess_id> --entree <id>]
+#                     un worker (--parent) s ouvre sur l entree que son pilote tient : le moteur refuse sinon
 #   bsi-claim.sh close <sess_id> [--result X] [--energy high|medium|low] [--intention X] [--tags X] [--deliverables X]
 #   bsi-claim.sh close-stale          → ferme tous les claims open > TTL (4h par défaut)
 #   bsi-claim.sh rattacher            → reprend le claim d une identité remplacée (session reprise)
@@ -29,7 +30,7 @@ BRAIN_ROOT="$(brain_donnees "$(cd "$(dirname "$0")/.." && pwd)")" || exit 1
 CMD="${1:-help}"
 shift || true
 
-python3 - "$BRAIN_ROOT" "$CMD" "$@" <<'PYEOF'
+BRAIN_SCRIPTS="$(cd "$(dirname "$0")" && pwd)" python3 - "$BRAIN_ROOT" "$CMD" "$@" <<'PYEOF'
 import re
 import subprocess
 import sys
@@ -54,18 +55,38 @@ MOTEUR = "http://127.0.0.1:%s" % os.getenv("BRAIN_PORT", "7700")
 # pour toute la machine : le 26/09, une session l a relu pour fermer « son »
 # claim, et a ferme celui d une autre. On ne le relit plus pour savoir qui l on
 # est. Absent (shell humain, cron, autre agent) : `None`, et rien ne change.
-def session_agent():
-    return os.environ.get("CLAUDE_CODE_SESSION_ID") or None
+sys.path.insert(0, os.path.join(os.environ.get("BRAIN_SCRIPTS", ""), "lib"))
+try:
+    from session_agent import agent_session as session_agent, client as session_client
+except ImportError:                 # repli-sans-lib : un banc copie ce script seul — l identite se lit ici
+    # Les memes outils, dans le meme ordre, que `CLIENTS` dans la lib : un test les compare.
+    _CLIENTS = (("CLAUDE_CODE_SESSION_ID", "claude-code"), ("CODEX_THREAD_ID", "codex"),
+                ("ANTIGRAVITY_CONVERSATION_ID", "antigravity"))
+
+    def _identite():
+        return next(((v, c) for v, c in ((os.environ.get(n, "").strip(), c) for n, c in _CLIENTS) if v),
+                    (None, None))
+
+    def session_agent():
+        return _identite()[0]
+
+    def session_client():
+        return _identite()[1]
 
 
 # `--pas-le-mien` est un DRAPEAU, sans valeur : `parse_opts` ne lit que des
 # paires, et l aurait ignore en fin de ligne — ou avale l argument suivant.
 # On le retire avant.
+# Le seuil sous lequel le mandat de la tache quotidienne ne vaut pas — le meme que le moteur
+# (`HEURES_DU_MANDAT_DE_FERMETURE` dans `server.py`) : un test les compare.
+HEURES_DU_MANDAT = 12
+
+
 def retirer_drapeau(liste, drapeau):
     return [a for a in liste if a != drapeau], drapeau in liste
 
 
-def par_le_moteur(methode, chemin, corps=None, timeout=3):
+def par_le_moteur(methode, chemin, corps=None, timeout=3, entetes_en_plus=None):
     """(code, donnees) si le moteur repond ; None s'il ne repond pas.
 
     Repris de `scripts/file-lock.sh`, ou ce mecanisme est eprouve depuis
@@ -84,6 +105,7 @@ def par_le_moteur(methode, chemin, corps=None, timeout=3):
     import urllib.request
     donnees = _json.dumps(corps).encode("utf-8") if corps is not None else None
     entetes = {"Content-Type": "application/json"} if donnees else {}
+    entetes.update(entetes_en_plus or {})
     requete = urllib.request.Request(MOTEUR + chemin, data=donnees,
                                      method=methode, headers=entetes)
     try:
@@ -353,6 +375,14 @@ def _ouvrir_en_repli(sess_id, opts, now):
         print(f"⚠️  Claim déjà ouvert : {sess_id}")
         sys.exit(0)
 
+    # Fermé ou archivé : refusé, comme par la route — la règle est au CORE.
+    # Le REPLACE plus bas aurait écrasé la ligne fermée.
+    from core.bsi import BSI
+    refus = BSI(db.depot()).deja_utilise(sess_id)
+    if refus is not None:
+        print(f"❌ {refus}", file=sys.stderr)
+        sys.exit(1)
+
     new_scope = opts.get("scope", "brain/")
 
     # Scope overlap detection — BSI mutex. Le réseau, pas cette base seule :
@@ -442,6 +472,14 @@ def _ouvrir_en_repli(sess_id, opts, now):
             identite, agent = "base locale sans colonne agent_session", None
     col_identite = ", agent_session" if agent else ""
     val_identite = ", %s" if agent else ""
+    # L outil, si la base locale porte la colonne — la meme regle.
+    outil = session_client() if agent else None
+    if outil:
+        from core.bsi import BSI
+        if not getattr(BSI(db.depot()), "porte_client", False):
+            outil = None
+    col_identite += ", client" if outil else ""
+    val_identite += ", %s" if outil else ""
 
     db.execute(f"""
         REPLACE INTO claims
@@ -449,7 +487,7 @@ def _ouvrir_en_repli(sess_id, opts, now):
              handoff_level, instance, ttl_hours, expires_at, project{col_identite})
         VALUES (%s, %s, %s, 'open', %s, %s, %s, %s, %s, %s, %s, %s, %s{val_identite})
     """, (sess_id, claim_type, new_scope, now, zone, mode, story, handoff, instance,
-          ttl_h, expires, project) + ((agent,) if agent else ()),
+          ttl_h, expires, project) + ((agent,) if agent else ()) + ((outil,) if outil else ()),
         commit_msg=f"bsi: claim ouvert {sess_id} ({new_scope})", tables=["claims"])
 
     deriver_session()
@@ -534,13 +572,42 @@ def cmd_open():
     # elle-meme, par la regle du CORE. L'envoyer vide ferait croire a un choix.
     if opts.get("project"):
         corps["project"] = opts["project"]
+    # `--parent` : la session qui a lancé celle-ci (un pilote et ses workers). Sans
+    # lui, `parent_sess` restait vide pour toutes : l'interface rangeait chaque worker
+    # comme un chantier à part (mesuré le 28/10). Un pilote qui lance un worker
+    # peut aussi le lui transmettre par `BRAIN_PARENT_SESS`. Le repli (moteur
+    # muet) ne le porte pas : il le dit.
+    parent = opts.get("parent") or os.environ.get("BRAIN_PARENT_SESS")
+    if parent:
+        if not re.match(r"^sess-[A-Za-z0-9._-]+$", parent) or parent == sess_id:
+            print(f"\u274c --parent attend l'identifiant d'une AUTRE session (sess-…), recu : {parent}",
+                  file=sys.stderr)
+            sys.exit(1)
+        corps["parent_sess"] = parent
+    # `--entree` : l'entrée de la file que le pilote confie à ce worker. Le pilote la prend
+    # d'abord (`brain file --prendre <id>`), puis la confie ; le moteur refuse une entrée
+    # inconnue, à venir, faite ou retirée, et rend ensuite l'entrée avec ses exécutants
+    # (`GET /file`). Le repli ne la porte pas : il le dit.
+    entree = opts.get("entree")
+    if entree is not None:
+        if not entree.isdigit():
+            print(f"\u274c --entree attend l'identifiant d'une entrée de la file (un nombre), recu : {entree}",
+                  file=sys.stderr)
+            sys.exit(1)
+        corps["entree"] = int(entree)
     if session_agent():
         corps["agent_session"] = session_agent()
+        corps["client"] = session_client()
 
     reponse = par_le_moteur("POST", "/bsi/claims", corps)
 
     if reponse is None:
         avertir_repli()
+        if "parent_sess" in corps:
+            print(f"   \u24d8 le parent ({corps['parent_sess']}) n'est pas porté par le repli", file=sys.stderr)
+        if "entree" in corps:
+            print(f"   \u24d8 l'entrée {corps['entree']} n'est pas confiée par le repli : le moteur seul relie "
+                  "un claim à la file", file=sys.stderr)
         _ouvrir_en_repli(sess_id, opts, now)
         return
 
@@ -548,6 +615,13 @@ def cmd_open():
     donnees = donnees or {}
     motif = str(donnees.get("detail", "")) or "(sans motif)"
 
+    if "entree" in corps and code in (404, 409) and (motif.startswith("entrée")
+                                                      or "file_entrees" in motif):
+        print(f"\u274c --entree refusée par le moteur — {motif}", file=sys.stderr)   #
+        sys.exit(1)
+    if code == 409 and motif.startswith("identifiant déjà utilisé"):
+        print(f"\u274c {motif}", file=sys.stderr)        #
+        sys.exit(1)
     if code == 409:
         print(f"\U0001f534 SCOPE CONFLICT — {motif}", file=sys.stderr)
         sys.exit(1)
@@ -570,8 +644,21 @@ def cmd_open():
 
     projet = donnees.get("project")
     proj_info = f" (project: {projet})" if projet else ""
-    print(f"\u2705 Claim ouvert : {sess_id}{proj_info}")
+    if donnees.get("deja_ouvert"):
+        # Le moteur n a rien ecrit : ni l echeance, ni l ouverture ne bougent. Le dire comme
+        # le repli le dit — un « ouvert » ferait croire a une echeance neuve.
+        echeance = donnees.get("expires_at")
+        print(f"\u26a0\ufe0f  Claim déjà ouvert : {sess_id}{proj_info}"
+              + (f" — échéance inchangée ({echeance} UTC)" if echeance else ""))
+    else:
+        print(f"\u2705 Claim ouvert : {sess_id}{proj_info}")
     dire_identite(donnees.get("identite"))
+    if "entree" in corps:
+        if donnees.get("executant") == "enregistre":
+            print(f"   \u21b3 confié : entrée {corps['entree']} de la file")
+        else:
+            print(f"\u26a0\ufe0f  entrée {corps['entree']} NON reliée à ce claim — "
+                  f"{donnees.get('executant') or 'le moteur ne dit pas ce qu il en a fait (un moteur plus ancien ?)'}")
 
 
 def dire_identite(identite):
@@ -624,60 +711,31 @@ def _fermer_en_repli(sess_id, now, result,
     route exprime par un 409. Les deux chemins refusent la meme chose, chacun
     dans sa grammaire.
     """
-    from core.bsi import BSI, autre_session
-    porte = BSI(db.depot()).porte_identite
-    existant = db.query(
-        "SELECT sess_id, opened_at" + (", agent_session" if porte else "")
-        + " FROM claims WHERE sess_id = %s AND status = 'open'",
-        (sess_id,))
-    if not existant:
-        print(f"\u26a0\ufe0f  Claim non trouve ou deja ferme : {sess_id}")
-        return
-    # La meme regle que la route, par la meme fonction du CORE — BRAIN-077.
-    sienne = existant[0].get("agent_session")
-    if autre_session(sienne, session_agent()) and not pas_le_mien:
-        print(f"\U0001f534 {sess_id} appartient a une autre session d agent "
-              f"({sienne}) — levee : --pas-le-mien", file=sys.stderr)
-        sys.exit(1)
-
-    # La duree — la metrique de BRAIN-046. Le backend rend un objet `datetime`,
-    # pas une chaine : `strptime` levait `TypeError`, qu un `except: pass`
-    # avalait. Mesure du 22/08 : 43 claims fermes, 43 sans duree, et rien ne le
-    # disait. On accepte les deux formes, et un echec se plaint.
-    duration_min = None
-    opened_at = existant[0].get("opened_at")
-    if opened_at:
-        try:
-            if isinstance(opened_at, datetime):
-                ouvert = opened_at
-            else:
-                ouvert = datetime.strptime(str(opened_at)[:19], "%Y-%m-%d %H:%M:%S")
-            if ouvert.tzinfo is None:                # stocke en UTC, sous-entendu
-                ouvert = ouvert.replace(tzinfo=timezone.utc)
-            duration_min = max(
-                1, int((datetime.now(timezone.utc) - ouvert).total_seconds() / 60))
-        except (ValueError, TypeError) as err:
-            print(f"\u26a0\ufe0f  duree non calculee ({type(err).__name__}: {err})",
-                  file=sys.stderr)
-
-    # Le refus de la base se dit, comme sur la route (`PATCH /bsi/claims`) :
-    # le repli laissait remonter une trace brute qui RECOPIAIT la valeur
-    # refusee — `result` porte ce qu'une session a produit, et la route le
-    # masque depuis le 26/09. Mesure le 27/09 sur une branche Dolt jetable :
-    # 100 caracteres dans un `varchar(64)`, la valeur en clair, le claim
-    # reste ouvert sans un mot.
+    # 🔴 Le repli ne ferme plus par son propre UPDATE : il passe par LA fonction de fermeture
+    # du CORE, comme la route — l etat et la ligne de `claim_fermetures` dans une meme
+    # transaction, avec un geste. Mesure sur Dolt en relecture le 24/12 : un seul
+    # ecrivain qui inscrit le fait, l autre non, et les deux validaient (6 sur 6). Un
+    # ecrivain hors du protocole defait la garantie de tous.
+    #
+    # Ce que cela change ici : la date est celle de la fonction (le moteur date seul, `now`
+    # n est plus ecrit) ; la duree aussi ; le refus « claim d une autre session » et un
+    # claim deja ferme viennent d elle. L ancien code annoncait « Claim ferme » meme quand
+    # l UPDATE n avait touche aucune ligne — releve en relecture.
+    from core.bsi import (BSI, ABSENT, DEJA_FERME, FERME, ClaimDUneAutreSession, EntreeRefusee,
+                          IncidentDeFermeture)
+    champs = {k: v for k, v in (("result", result), ("energy", energy), ("intention", intention),
+                                ("tags", tags), ("deliverables", deliverables)) if v is not None}
     try:
-        db.execute("""
-            UPDATE claims
-            SET status = 'closed', closed_at = %s, result = %s,
-                duration_min = %s, energy = %s, intention = %s, tags = %s, deliverables = %s
-            WHERE sess_id = %s AND status = 'open'
-        """, (now, result, duration_min, energy, intention, tags, deliverables, sess_id),
-            commit_msg=f"bsi: claim ferme {sess_id}" + (f" ({result})" if result else ""),
-            tables=["claims"])
-    except Exception as exc:                                    # noqa: BLE001
-        champs = {"result": result, "energy": energy, "intention": intention,
-                  "tags": tags, "deliverables": deliverables}
+        f = BSI(db.depot()).fermer(sess_id, demandeur=session_agent(), meme_si_autre=pas_le_mien,
+                                   champs=champs)
+    except ClaimDUneAutreSession as exc:
+        print(f"\U0001f534 {sess_id} appartient a une autre session d agent "
+              f"({exc.sienne}) — levee : --pas-le-mien", file=sys.stderr)
+        sys.exit(1)
+    except EntreeRefusee as exc:
+        # Le refus de la base se dit, sans RECOPIER la valeur refusee — `result` porte ce
+        # qu une session a produit. Mesure le 27/09 : 100 caracteres dans un `varchar(64)`,
+        # la valeur en clair, le claim reste ouvert sans un mot.
         tailles = {k: len(v) for k, v in champs.items() if isinstance(v, str)}
         motif = re.sub(r"'[^']{32,}'",
                        lambda m: f"'<valeur masquee : {len(m.group(0)) - 2} caracteres>'",
@@ -689,13 +747,38 @@ def _fermer_en_repli(sess_id, now, result,
             print("   `result` est une etiquette (varchar 64) : la prose va dans "
                   "--deliverables, qui est un `text`.", file=sys.stderr)
         sys.exit(1)
+    except IncidentDeFermeture as exc:
+        print(f"\u274c {exc}", file=sys.stderr)
+        sys.exit(1)
+    if f.issue in (ABSENT, DEJA_FERME):
+        print(f"\u26a0\ufe0f  Claim non trouve ou deja ferme : {sess_id}")
+        return
+    if f.issue != FERME:
+        print(f"\u26a0\ufe0f  Claim {sess_id} : {f.etat} — ni ouvert ni ferme, rien n est ecrit",
+              file=sys.stderr)
+        sys.exit(1)
+    _commit_de_fermeture(f"bsi: claim ferme {sess_id}" + (f" ({result})" if result else ""), f)
 
-    dur_info = f" / {duration_min}min" if duration_min else ""
+    dur_info = f" / {f.duree_min}min" if f.duree_min else ""
     nrg_info = f" / {energy}" if energy else ""
     print(f"\u2705 Claim ferme (LOCAL) : {sess_id}{dur_info}{nrg_info}")
     print("    Ferme COMPLETEMENT sur cette machine : les huit champs sont ecrits,")
     print("    la duree comprise. Le Dashboard n'a PAS ete notifie : il montrera")
     print("    la session ouverte jusqu'a son prochain chargement.")
+    if not f.inscrite:
+        print("    \u26a0\ufe0f  Cette base n a pas la table claim_fermetures : fermeture sans "
+              "auteur ni geste (brain schema --creer claim_fermetures).", file=sys.stderr)
+
+
+def _commit_de_fermeture(message, fermeture):
+    """Le commit Dolt confine aux tables de la fermeture. Un commit d historique manque ne
+    defait pas une fermeture VALIDEE : il se plaint, et le claim reste ferme."""
+    if db.BACKEND != "dolt":
+        return
+    try:
+        db._dolt_commit(message, ["claims", "claim_fermetures"] if fermeture.inscrite else ["claims"])
+    except Exception as exc:                                    # noqa: BLE001
+        print(f"\u26a0\ufe0f  fermeture validee, commit Dolt manque : {exc}", file=sys.stderr)
 
 
 def mon_claim():
@@ -770,9 +853,8 @@ def cmd_close():
 
     # ── La fermeture passe par le moteur — etape 5 ─────────────────
     #
-    # `cmd_open` y est passe le 11/09 ; `close` fermait encore en local, et
-    # L'owner l a releve le 12/09 : « si on a fait l open, on devra faire le
-    # close aussi ». Une machine qui ouvre par le moteur et ferme en local
+    # `cmd_open` y est passe le 11/09 ; `close` fermait encore en local.
+    # Une machine qui ouvre par le moteur et ferme en local
     # laisse le Dashboard croire la session vivante.
     #
     # Prouve AVANT de basculer, au seul moment ou c etait possible
@@ -853,7 +935,7 @@ def _fermer_stale_en_repli(seuil_sql, seuil_params, seuil_txt):
     appliquent donc la meme regle, et aucun des deux ne rejoue un critere.
     """
     stale = db.query(f"""
-        SELECT sess_id, TIMESTAMPDIFF(MINUTE, opened_at, UTC_TIMESTAMP()) AS age_min
+        SELECT sess_id, expires_at, TIMESTAMPDIFF(MINUTE, opened_at, UTC_TIMESTAMP()) AS age_min
         FROM claims
         WHERE status = 'open'
           AND TIMESTAMPDIFF(HOUR,
@@ -866,37 +948,33 @@ def _fermer_stale_en_repli(seuil_sql, seuil_params, seuil_txt):
         print(f"\u2139\ufe0f  Aucun claim stale ({seuil_txt})")
         return
 
-    ids = [c["sess_id"] for c in stale]
-    trous = ", ".join(["%s"] * len(ids))
-    ferme = db.execute(f"""
-        UPDATE claims
-        SET status = 'closed',
-            closed_at = UTC_TIMESTAMP(),
-            result = 'stale-auto-closed',
-            duration_min = TIMESTAMPDIFF(MINUTE, opened_at, UTC_TIMESTAMP())
-        WHERE status = 'open' AND sess_id IN ({trous})
-    """, tuple(ids),
-        commit_msg=f"bsi: {len(ids)} claim(s) stale ferme(s) automatiquement",
-        tables=["claims"])
-
-    # Entre le SELECT et l UPDATE, une autre session a pu fermer un claim
-    # proprement. On ne le rouvre pas en `stale-auto-closed` — le
-    # `status = 'open'` du WHERE s en charge — mais l ecart se dit.
-    #
-    # ⚠️ Inactif en dolt : `db.execute` y rend -1, donc `ferme >= 0` est faux.
-    # Il ne sert qu en sqlite — le repli d un fork, et le template.
-    #
-    # 🔴 Il avait DISPARU en deplacant ce code vers le repli, et c est la
-    # relecture du diff qui l a rattrape. Un garde-fou qui s evapore dans un
-    # refactoring ne laisse aucune trace : personne ne cherche ce qui ne rougit
-    # plus.
-    if ferme is not None and ferme >= 0 and ferme != len(ids):
-        print(f"\u26a0\ufe0f  {len(ids)} claim(s) liste(s), {ferme} ferme(s) — "
-              f"un claim a change d etat entre les deux requetes", file=sys.stderr)
-
+    # Chaque claim par la fonction de fermeture du CORE, comme la route `close-stale` : sa
+    # transaction, son geste, sans auteur. `si_expire_le` : l echeance LUE en le choisissant
+    # est dans l ecriture — un claim qui a donne signe de vie entre le choix et l ecriture
+    # n est pas ferme. Plus d UPDATE en lot ; l ecart entre « listes » et « fermes » se dit
+    # sur les deux stockages, plus seulement en sqlite.
+    from core.bsi import BSI, FERME, EntreeRefusee, IdentifiantInvalide, IncidentDeFermeture
+    bsi, fermes, ecartes = BSI(db.depot()), [], []
     for c in stale:
+        try:
+            f = bsi.fermer(c["sess_id"], meme_si_autre=True, champs={"result": "stale-auto-closed"},
+                           duree_min=c.get("age_min"), si_expire_le=c.get("expires_at"))
+        except (IncidentDeFermeture, EntreeRefusee, IdentifiantInvalide) as exc:
+            # Un vieil identifiant hors format ne casse pas le lot : dit, et les autres se ferment.
+            ecartes.append((c["sess_id"], f"incident : {exc}"))
+            continue
+        if f.issue != FERME:
+            ecartes.append((c["sess_id"], f.issue))
+            continue
+        _commit_de_fermeture(f"bsi: claim stale ferme {c['sess_id']}", f)
+        fermes.append(c)
+
+    incident = _dire_les_non_fermes(ecartes)
+    for c in fermes:
         print(f"   \u2022 {c['sess_id']} ({c.get('age_min')} min)")
-    print(f"\u2705 {len(ids)} claim(s) stale ferme(s) (LOCAL, {seuil_txt})")
+    print(f"\u2705 {len(fermes)} claim(s) stale ferme(s) (LOCAL, {seuil_txt})")
+    if incident:
+        sys.exit(2)
 
 
 def cmd_close_stale():
@@ -916,7 +994,11 @@ def cmd_close_stale():
     l appel manuel garde le TTL nominal, l appel automatise ne ferme que ce
     qui est certainement un oubli. Une session longue n est pas un oubli.
     """
-    opts = parse_opts(args)
+    # `--mandat` : la tache quotidienne (brain-close-stale.service) se declare au moteur — ni
+    # l owner ni une session. Un drapeau, pose par l unite seule ; jamais une variable d
+    # environnement, dont heriterait tout ce qui est lance de la.
+    sans_drapeau, mandat = retirer_drapeau(args, "--mandat")
+    opts = parse_opts(sans_drapeau)
     min_hours = opts.get("min-hours")
 
     if min_hours is not None:
@@ -933,6 +1015,18 @@ def cmd_close_stale():
         seuil_params = ()
         seuil_txt = "expire depuis > TTL du claim"
 
+    # Le mandat est celui d un automate, et d un seul geste : refuse ici, avant tout appel au
+    # moteur et avant le repli local, s il est porte par une session ou hors de son seuil.
+    if mandat and session_agent():
+        print("\u274c --mandat : refuse — cette commande part d une session d agent. Le mandat est celui de la "
+              "tache quotidienne. Fermer en lot n est pas le geste d une session : elle ferme son claim, "
+              "et laisse les oublis a la tache ou a l owner.", file=sys.stderr)
+        sys.exit(2)
+    if mandat and (min_hours is None or min_hours < HEURES_DU_MANDAT):
+        print(f"\u274c --mandat va avec --min-hours {HEURES_DU_MANDAT} ou plus : il ne couvre que les vrais "
+              "oublis. Plus strict, c est un geste de l owner.", file=sys.stderr)
+        sys.exit(2)
+
     # ── Par le moteur — etape 5 ────────────────────────────────
     #
     # Une route dediee, et non une boucle de PATCH cote appelant : le critere
@@ -944,7 +1038,11 @@ def cmd_close_stale():
     # Ce chemin tourne une fois par jour (timer 06:00) : le cout HTTP n a
     # aucune importance ici, contrairement a `touch`.
     corps = {"min_hours": min_hours} if min_hours is not None else {}
-    reponse = par_le_moteur("POST", "/bsi/claims/close-stale", corps, timeout=10)
+    # Une session qui ferme en lot le dit : sans son identite, le moteur la prendrait pour l owner.
+    if session_agent():
+        corps["agent_session"] = session_agent()
+    reponse = par_le_moteur("POST", "/bsi/claims/close-stale", corps, timeout=10,
+                            entetes_en_plus={"X-Brain-Mandat": "fermer-les-claims-oublies"} if mandat else None)
 
     if reponse is None:
         print(f"\u26a0\ufe0f  moteur injoignable ({MOTEUR}) — close-stale en repli LOCAL.")
@@ -962,12 +1060,32 @@ def cmd_close_stale():
 
     fermes = (donnees or {}).get("fermes") or []
     seuil = (donnees or {}).get("seuil", seuil_txt)
-    if not fermes:
+    # Ce que le moteur a LISTE sans le fermer se lit AVANT de dire « aucun » : un seul claim
+    # en incident, et la commande annoncait « Aucun claim stale », code 0 (releve en
+    # relecture, 24/12). Un incident n est pas un etat legitime : le lanceur doit le savoir.
+    incident = _dire_les_non_fermes([(c.get("sess_id"), c.get("issue"))
+                                     for c in (donnees or {}).get("non_fermes") or []])
+    if not fermes and not incident and not (donnees or {}).get("non_fermes"):
         print(f"\u2139\ufe0f  Aucun claim stale ({seuil})")
         return
     for c in fermes:
         print(f"   \u2022 {c.get('sess_id')} ({c.get('age_min')} min)")
     print(f"\u2705 {len(fermes)} claim(s) stale ferm\u00e9(s) ({seuil})")
+    if incident:
+        sys.exit(2)
+
+
+def _dire_les_non_fermes(ecartes):
+    """Les claims listes comme perimes et PAS fermes, dits un par un sur l erreur standard.
+    Rend vrai si l un d eux est un incident (la base n a pas repondu, une issue inconnue) —
+    a distinguer d un etat legitime : ferme proprement par un autre, ranime, en pause."""
+    for sess_id, issue in ecartes:
+        print(f"   \u26a0\ufe0f  {sess_id} : non ferme — {issue}", file=sys.stderr)
+    incidents = [s for s, issue in ecartes if str(issue).startswith("incident")]
+    if incidents:
+        print(f"\u274c {len(incidents)} claim(s) en INCIDENT : ni ferme(s) ni juge(s) — a relire "
+              f"avant de relancer", file=sys.stderr)
+    return bool(incidents)
 
 def _toucher_en_repli(where, params, quiet):
     """Le touch local, tel qu il etait avant etape 5.
@@ -981,13 +1099,52 @@ def _toucher_en_repli(where, params, quiet):
         if not quiet:
             print("\u2139\ufe0f  Aucun claim ouvert a prolonger")
         return
-    db.execute(
-        f"UPDATE claims SET expires_at = DATE_ADD(UTC_TIMESTAMP(), "
-        f"INTERVAL COALESCE(ttl_hours, 4) HOUR) WHERE {where}", params)
+    # Jamais en arriere, comme le moteur : un signe de vie ne raccourcit pas une echeance choisie.
+    # Compare ICI, sur des instants UTC, pas en SQL : sur SQLite la colonne est du texte, et une
+    # date en « T…Z » ou a decalage s y range mal. Absente ou illisible : on la repose.
+    from datetime import datetime, timedelta, timezone
+
+    def instant(valeur):
+        if isinstance(valeur, datetime):
+            return valeur.astimezone(timezone.utc).replace(tzinfo=None) if valeur.tzinfo else valeur
+        if not valeur:
+            return None
+        try:
+            lu = datetime.fromisoformat(str(valeur).strip().replace("Z", "+00:00").replace(" ", "T", 1))
+        except ValueError:
+            return None
+        return lu.astimezone(timezone.utc).replace(tzinfo=None) if lu.tzinfo else lu
+
+    echeances = {r["sess_id"]: r.get("expires_at") for r in db.query(
+        f"SELECT sess_id, expires_at FROM claims WHERE {where}", params)}
+    maintenant = datetime.now(timezone.utc).replace(tzinfo=None)
+    for c in ouverts:
+        e = instant(echeances.get(c["sess_id"]))
+        if e is not None and e >= maintenant + timedelta(hours=int(c.get("ttl_hours") or 4)):
+            continue
+        # N ecrit que si l echeance est ENCORE celle qu on vient de lire : une duree choisie posee
+        # entre-temps ne doit pas etre ecrasee par le TTL. La cible (claim ou session) reste dans
+        # la condition : un claim rattache ailleurs entre-temps n est pas prolonge.
+        lue = echeances.get(c["sess_id"])
+        if lue is None:
+            db.execute("UPDATE claims SET expires_at = DATE_ADD(UTC_TIMESTAMP(), "
+                       f"INTERVAL COALESCE(ttl_hours, 4) HOUR) WHERE {where} AND sess_id = %s "
+                       "AND expires_at IS NULL", tuple(params) + (c["sess_id"],))
+        else:
+            db.execute("UPDATE claims SET expires_at = DATE_ADD(UTC_TIMESTAMP(), "
+                       f"INTERVAL COALESCE(ttl_hours, 4) HOUR) WHERE {where} AND sess_id = %s "
+                       "AND expires_at = %s", tuple(params) + (c["sess_id"], lue))
+    # Ne dire « en vie » que ce qui se RELIT ouvert apres l ecriture : un claim ferme — ou
+    # rattache a une autre session — entre la lecture et l ecriture n a pas ete prolonge, et ne
+    # doit pas etre annonce vivant. Le message ne suppose pas la cause.
+    encore = {r["sess_id"] for r in db.query(f"SELECT sess_id FROM claims WHERE {where}", params)}
+    ouverts = [c for c in ouverts if c["sess_id"] in encore]
+    if not quiet and not ouverts:
+        print("\u2139\ufe0f  Aucun claim ouvert a prolonger")
     if not quiet:
         for c in ouverts:
-            print(f"\u2705 {c['sess_id']} \u2014 expiration repoussee de "
-                  f"{c['ttl_hours'] or 4} h (LOCAL)")
+            print(f"\u2705 {c['sess_id']} \u2014 en vie : echeance a "
+                  f"{c.get('ttl_hours') or 4} h au moins (jamais raccourcie) [repli local]")
 
 
 def cmd_touch():
@@ -1063,6 +1220,53 @@ def cmd_touch():
     # un moteur vivant mais BLOQUE ferait patienter le commit. Une seconde
     # suffit sur loopback, et le repli local est complet.
     corps = {"sess_id": cible} if cible else {"agent_session": agent}
+    # `--heures N` : la session choisit la prochaine echeance de SON claim.
+    # Une route A PART du signe de vie : un moteur d avant ne la connait pas et ne fait RIEN, au
+    # lieu d ignorer la duree et de rendre un succes (reproduit en relecture). Aucun repli
+    # local : le moteur seul choisit une duree.
+    heures = opts.get("heures")
+    if heures is None and "--heures" in args:
+        # Les options se lisent par paires : un `--heures` SANS valeur passait inapercu, et le geste
+        # devenait un signe de vie ordinaire, code 0 (vu en relecture). On refuse, on n ecrit rien.
+        heures = ""
+    if heures is not None:
+        if not re.fullmatch(r"[0-9]+", str(heures)) or not cible or not session_agent():
+            print("\u274c touch --heures : un nombre d heures, le claim nomme, et une identite "
+                  "de session — on ne choisit que l echeance du sien", file=sys.stderr)
+            sys.exit(1)
+        reponse = par_le_moteur("POST", f"/bsi/claims/{cible}/echeance",
+                                {"agent_session": session_agent(), "heures": int(heures)}, timeout=3)
+        if reponse is None:
+            # Injoignable, OU la reponse s est perdue APRES l ecriture : on ne sait pas lequel.
+            print(f"\u274c pas de reponse du moteur ({MOTEUR}) : resultat INCONNU — l echeance a "
+                  "peut-etre ete posee. Relis-la (brain sessions) avant de rejouer. Aucun repli local.",
+                  file=sys.stderr)
+            sys.exit(2)
+        code, donnees = reponse
+        if code in (404, 405):
+            print("\u274c ce moteur ne connait pas la duree choisie (une version d avant, pas encore "
+                  "relancee ?) : rien n est change.", file=sys.stderr)
+            sys.exit(2)
+        if not (200 <= code < 300):
+            motif = str((donnees or {}).get("detail", "")) or "(sans motif)"
+            print(f"\u274c le moteur a repondu {code} — {motif}", file=sys.stderr)
+            sys.exit(2)
+        touches = (donnees or {}).get("touches") or []
+        if not touches:
+            print("\u2139\ufe0f  Aucun claim ouvert a prolonger")
+        elif touches[0].get("heures_choisies") != int(heures):
+            print("\u274c le moteur n a pas confirme la duree demandee — relis l echeance (brain sessions)",
+                  file=sys.stderr)
+            sys.exit(2)
+        elif not quiet:
+            print(f"\u2705 {cible} \u2014 echeance dans {heures} h (duree choisie ; un signe de vie "
+                  "ne la raccourcira pas)")
+        if touches and (donnees or {}).get("detail"):
+            # Posee, mais le moteur ajoute un fait a savoir (le claim a change de main depuis).
+            print(f"\u26a0\ufe0f  {donnees['detail']}", file=sys.stderr)
+        return
+
+    corps = {"sess_id": cible} if cible else {"agent_session": agent}
     reponse = par_le_moteur("POST", "/bsi/claims/touch", corps, timeout=1)
 
     if reponse is None:
@@ -1091,8 +1295,8 @@ def cmd_touch():
         if not touches:
             print("\u2139\ufe0f  Aucun claim ouvert a prolonger")
         for c in touches:
-            print(f"\u2705 {c.get('sess_id')} \u2014 expiration repoussee de "
-                  f"{c.get('ttl_hours', 4)} h")
+            print(f"\u2705 {c.get('sess_id')} \u2014 en vie : echeance a {c.get('ttl_hours', 4)} h "
+                  "au moins (jamais raccourcie)")
 
 
 def cmd_exists():
@@ -1132,7 +1336,7 @@ def cmd_restore():
         print("❌ brain.db.bak introuvable — restauration impossible")
         print("   Le repli SQLite a ete retire le 06/09 : il ne")
         print("   detenait plus rien que Dolt n'ait pas, verifie ligne a ligne.")
-        print("   Le gel est dans brain-db-backup/sqlite-fossile-20260906.db,")
+        print("   Le gel est dans brain-db-backup/sqlite-fossile-<date>.db,")
         print("   versionne et pousse — le copier ici pour restaurer.")
         print("   Source alternative : git log --grep='bsi:'")
         sys.exit(1)
@@ -1288,7 +1492,7 @@ def cmd_plantes():
 
 def cmd_help():
     print("Usage: bsi-claim.sh <open|close|close-stale|touch|plantes|rattacher|exists|init|restore|help>")
-    print("  open  <sess_id> [--scope X] [--type X] [--zone X] [--mode X] [--story 'X'] [--project X]")
+    print("  open  <sess_id> [--scope X] [--type X] [--zone X] [--mode X] [--story 'X'] [--project X] [--parent <sess_id> --entree <id>]")
     print("  close [<sess_id>] [--result X] [--energy high|medium|low] [--intention X] [--tags X] [--deliverables X] [--pas-le-mien]")
     print("        sans sess_id : le claim de CETTE session, retrouve par CLAUDE_CODE_SESSION_ID")
     print("        (BRAIN-077). Fermer celui d une AUTRE session est refuse, sauf --pas-le-mien.")

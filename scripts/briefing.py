@@ -15,6 +15,9 @@ un handoff reçu, l'escalade, la fermeture.
     python3 scripts/briefing.py --hook  le hook SessionStart (.claude/settings.json) :
                                         au démarrage d'une session du brain, le briefing
                                         entre dans le contexte avant le premier message
+    python3 scripts/briefing.py --brancher [--brain <dossier>]
+                                        pose ce hook (une fois, sans toucher au reste) — `brain init`
+                                        le fait à l'étape 13 ; `--etat-du-hook` dit s'il y est
 
 Ce qu'il écrit — les gestes du boot, rien de plus :
     les satellites   brain satellites --tirer : avance rapide seulement
@@ -221,8 +224,8 @@ def prochaines(b: Briefing, projet: str | None):
     import fiches_en_cours
     # Les prochaines, pas les plus vieilles : l'index est dans l'ordre des
     # numéros, et ses trois premières fiches ouvertes dataient du 1/09. Les 🔴
-    # d'abord, puis les plus récentes. Écartées : les 🔒 (« prérequis du homelab,
-    # pas avant », chronique de myeline) et celles déjà « En cours ».
+    # d'abord, puis les plus récentes. Écartées : les 🔒 (un prérequis,
+    # pas avant) et celles déjà « En cours ».
     deja = {f["fiche"] for f in fiches_en_cours.en_cours(RACINE)}
     ouvertes = [f for f in fiches_en_cours.fiches_ouvertes(RACINE).values()
                 if f["projet"] == projet and "🔒" not in f["etat"] and f["fiche"] not in deja]
@@ -231,6 +234,65 @@ def prochaines(b: Briefing, projet: str | None):
     b.section(f"Prochaines fiches — {projet}",
               [f"  ⬜ [{f['fiche']}] {f['titre']}" + ("  🔴" if "🔴" in f["etat"] else "")
                for f in ouvertes[:MAX_FICHES]])
+
+
+def mandat(b: Briefing, projet: str | None):
+    """Le mandat du projet, dit à la session qui démarre : le livrable, ce qui bloque, le chantier
+    qu'il sert et ceux qui le servent, et les places — qui tient quoi, qui exclut quoi, qui relit. Une place vacante qui attend l'outil de
+    cette session le dit. Le mandat est un texte de l'owner : il n'ouvre aucun droit, il dit où
+    se placer. Sans mandat, pas de section."""
+    if not projet:
+        return
+    sys.path.insert(0, str(RACINE / "brain-engine"))
+    import fiches_en_cours
+    poses = fiches_en_cours.tous_les_mandats(RACINE)             # une lecture, trois usages
+    trouve = fiches_en_cours.mandat_du_projet(RACINE, projet, poses)
+    if trouve is None:
+        return
+    fiche, texte = trouve
+    titre = f"Le mandat du chantier — {projet} [{fiche}]"
+    try:
+        m = fiches_en_cours.lire_mandat(texte)
+    except fiches_en_cours.MandatRefuse as refus:
+        b.section(titre, [f"  ⚠️ en-tête illisible : {refus} — dis-le à l'owner, ne devine pas ta place"])
+        return
+    outil = None
+    try:
+        sys.path.insert(0, str(SCRIPTS / "lib"))
+        import session_agent
+        outil = session_agent.client()
+    except Exception:                                          # noqa: BLE001 — sans la lib, on ne sait pas l'outil
+        pass
+    rendu = [f"  Livrable : {m['livrable'] or 'non dit'}"]
+    if m["bloque"]:
+        rendu.append(f"  ⛔ Bloqué : {m['bloque']} — bloqué veut dire arrêté, on ne remplit pas l'attente")
+    if m["sert"] and m["sert"] != projet:
+        general = "ce chantier n'a pas encore de mandat"
+        au_dessus = fiches_en_cours.mandat_du_projet(RACINE, m["sert"], poses)
+        if au_dessus is not None:
+            try:
+                general = f"son livrable : {fiches_en_cours.lire_mandat(au_dessus[1])['livrable'] or 'non dit'}"
+            except fiches_en_cours.MandatRefuse:
+                general = "son mandat ne se lit pas"
+        rendu.append(f"  Sert le chantier : {m['sert']} — {general}")
+    for c in fiches_en_cours.servi_par(RACINE, projet, poses):
+        arret = f" ; ⛔ bloqué : {c['bloque']}" if c["bloque"] else ""
+        rendu.append(f"  ↳ servi par {c['projet']} [{c['fiche']}] — {c['livrable'] or 'livrable non dit'}{arret}")
+    for p in m["places"]:
+        qui = f"tenue par {p['tenue_par']}" if p["tenue_par"] else "vacante"
+        if not p["tenue_par"] and outil and p["harnais"] in ("", outil):
+            qui += " ← libre pour ton outil"
+        souhait = f", {p['harnais']}" if p["harnais"] else ""
+        rendu.append(f"  • {p['nom']} ({p['role']}{souhait}) — {qui}")
+        if p["tient"]:
+            rendu.append(f"      tient : {' ; '.join(p['tient'])}")
+        if p["exclut"]:
+            rendu.append(f"      exclut : {' ; '.join(p['exclut'])}")
+        if p["relu_par"]:
+            rendu.append(f"      relu par : {p['relu_par']}")
+    rendu.append("  Une place ne donne aucun droit. C'est l'owner qui écrit le mandat et choisit qui la tient : "
+                 "ta place n'y est pas ou ne te va pas, dis-le-lui.")
+    b.section(titre, rendu)
 
 
 def veilles(b: Briefing):
@@ -297,6 +359,10 @@ def calculer(projet: str | None) -> str:
         except Exception as exc:                               # noqa: BLE001
             b.panne(etape.__name__, f"{type(exc).__name__}: {exc}")
     try:
+        mandat(b, projet)
+    except Exception as exc:                                   # noqa: BLE001
+        b.panne("mandat", f"{type(exc).__name__}: {exc}")
+    try:
         prochaines(b, projet)
     except Exception as exc:                                   # noqa: BLE001
         b.panne("prochaines fiches", f"{type(exc).__name__}: {exc}")
@@ -307,14 +373,162 @@ def calculer(projet: str | None) -> str:
     return rendre(b, tete)
 
 
+# ── Le hook dans les réglages du brain ───────────────────────────────────────
+#
+# `brain init` le pose à l'étape 13, comme les deux gardes : son entrée seule, une fois,
+# dans `.claude/settings.json` du brain — un réglage du PROJET, pas de la personne. La
+# commande passe par `$CLAUDE_PROJECT_DIR/scripts/`, comme celles des gardes.
+
+COMMANDE_DU_HOOK = 'python3 "$CLAUDE_PROJECT_DIR/scripts/briefing.py" --hook'
+DELAI_DU_HOOK = 240
+
+
+def _reglages(brain: Path) -> Path:
+    return brain / ".claude" / "settings.json"
+
+
+def _lire_reglages(brain: Path) -> dict:
+    """Les réglages du brain — `{}` s'ils n'existent pas ; ValueError s'ils ne sont pas un objet JSON."""
+    import json
+    f = _reglages(brain)
+    if not f.is_file():
+        return {}
+    d = json.loads(f.read_text(encoding="utf-8") or "{}")
+    if not isinstance(d, dict):
+        raise ValueError("pas un objet JSON")
+    return d
+
+
+SOURCES_DU_HOOK = ("startup", "clear")        # celles où `decision_hook` calcule le briefing
+
+
+def _lance_le_briefing(commande: str) -> bool:
+    """Cette commande de hook LANCE-t-elle `briefing.py --hook` ? Lue mot à mot, pas cherchée
+    dans le texte : `echo briefing.py --hook`, `mon-briefing.py --hook` ou `--hook-info` n'en
+    sont pas. Le chemin du script est libre, et les préfixes usuels passent — `env`, des
+    variables posées devant, l'interpréteur et ses options (`python3 -B`, `-u`) : une entrée
+    posée à la main compte."""
+    import shlex
+    try:
+        mots = shlex.split(commande)
+    except ValueError:
+        return False
+    if mots and Path(mots[0]).name == "env":
+        mots = mots[1:]
+    while mots and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", mots[0]):
+        mots = mots[1:]
+    if mots and re.fullmatch(r"python[0-9.]*", Path(mots[0]).name):
+        mots = mots[1:]
+        while mots and mots[0].startswith("-"):
+            mots = mots[1:]
+    return bool(mots) and Path(mots[0]).name == "briefing.py" and "--hook" in mots[1:]
+
+
+def sources_couvertes(d: dict) -> set[str]:
+    """Les sources de démarrage (`startup`, `clear`) pour lesquelles ces réglages lancent déjà
+    le briefing. Le déclencheur compte : une entrée sur `resume` ou `compact` seulement ne
+    couvre rien — `decision_hook` s'y tait. Sans déclencheur, ou `*` : toutes."""
+    hooks = d.get("hooks")
+    entrees = hooks.get("SessionStart") if isinstance(hooks, dict) else None
+    couvertes: set[str] = set()
+    for entree in entrees if isinstance(entrees, list) else []:
+        if not isinstance(entree, dict):
+            continue
+        if not any(isinstance(h, dict) and h.get("type", "command") == "command"
+                   and _lance_le_briefing(str(h.get("command", "")))
+                   for h in (entree.get("hooks") or []) if isinstance(entree.get("hooks"), list)):
+            continue
+        declencheur = entree.get("matcher")
+        for source in SOURCES_DU_HOOK:
+            if declencheur in (None, "", "*"):
+                couvertes.add(source)
+                continue
+            try:
+                if isinstance(declencheur, str) and re.fullmatch(declencheur, source):
+                    couvertes.add(source)
+            except re.error:
+                pass
+    return couvertes
+
+
+def brancher_le_hook(brain: Path) -> int:
+    """Pose ce qui MANQUE, et rien d'autre : une entrée valide posée à la main reste seule, une
+    entrée qui ne couvre que `startup` est complétée pour `clear`. Le fichier garde ses droits
+    (un `settings.json` en 0600 le reste) ; un lien n'est jamais remplacé par un fichier."""
+    import json
+    import os
+    import stat
+    import tempfile
+    f = _reglages(brain)
+    try:
+        if f.is_symlink():
+            raise ValueError("c'est un lien : le remplacer couperait ce vers quoi il mène")
+        if f.exists() and not f.is_file():
+            raise ValueError("ce n'est pas un fichier")
+        d = _lire_reglages(brain)
+        manquent = [s for s in SOURCES_DU_HOOK if s not in sources_couvertes(d)]
+        if not manquent:
+            print("✅ briefing du boot déjà branché")
+            return 0
+        hooks = d.setdefault("hooks", {})
+        if not isinstance(hooks, dict) or not isinstance(hooks.setdefault("SessionStart", []), list):
+            raise ValueError("`hooks` ou `hooks.SessionStart` n'a pas la forme attendue")
+    except ValueError as exc:
+        print(f"⛔ {f} n'est pas lisible ({exc}) — rien n'est écrit ; le briefing n'est pas branché.")
+        return 2
+    hooks["SessionStart"].append({"matcher": "|".join(manquent), "hooks": [
+        {"type": "command", "command": COMMANDE_DU_HOOK, "timeout": DELAI_DU_HOOK}]})
+    f.parent.mkdir(parents=True, exist_ok=True)
+    if f.is_file():
+        droits = stat.S_IMODE(f.stat().st_mode)
+    else:
+        masque = os.umask(0)
+        os.umask(masque)
+        droits = 0o666 & ~masque
+    fd, tmp = tempfile.mkstemp(dir=f.parent, prefix=".settings.", suffix=".briefing")   # privé (0600), unique
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as sortie:
+            sortie.write(json.dumps(d, indent=2, ensure_ascii=False) + "\n")
+        os.chmod(tmp, droits)
+        os.replace(tmp, f)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
+    print(f"✅ briefing du boot branché — {f}")
+    return 0
+
+
+def etat_du_hook(brain: Path) -> int:
+    try:
+        couvertes = sources_couvertes(_lire_reglages(brain))
+    except ValueError as exc:
+        print(f"⛔ {_reglages(brain)} illisible ({exc})")
+        return 1
+    manquent = [s for s in SOURCES_DU_HOOK if s not in couvertes]
+    if not manquent:
+        print("✅ briefing du boot branché")
+        return 0
+    print(("❌ briefing du boot absent" if not couvertes
+           else f"❌ briefing du boot branché en partie — il manque : {', '.join(manquent)}")
+          + " — python3 scripts/briefing.py --brancher")
+    return 1
+
+
 def main() -> int:
     p = argparse.ArgumentParser(description="Le briefing du boot, calculé.")
+    p.add_argument("--brancher", action="store_true",
+                   help="pose le hook SessionStart dans .claude/settings.json du brain — une fois, sans toucher au reste")
+    p.add_argument("--etat-du-hook", action="store_true", help="le hook SessionStart est-il posé ?")
+    p.add_argument("--brain", metavar="DOSSIER", help="avec --brancher ou --etat-du-hook : le brain visé (défaut : celui-ci)")
     p.add_argument("--projet", help="le projet déclaré au boot (work/<projet>) — ses prochaines fiches")
     p.add_argument("--fiches", metavar="PROJET",
                    help="seulement les prochaines fiches d'un projet — sans rien relancer d'autre")
     p.add_argument("--hook", action="store_true",
                    help="appelé par le hook SessionStart : lit son entrée JSON sur stdin")
     a = p.parse_args()
+    if a.brancher or a.etat_du_hook:
+        brain = Path(a.brain).expanduser().resolve() if a.brain else RACINE
+        return (brancher_le_hook if a.brancher else etat_du_hook)(brain)
     if a.fiches:
         b = Briefing()
         try:

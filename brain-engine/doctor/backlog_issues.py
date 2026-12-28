@@ -84,14 +84,14 @@ def _entete(source: str) -> str:
 # 🔴 **Corrigé le 10/09 au soir — ce motif confondait un ÉTAT et un
 # QUALIFICATIF, et il rendait invisibles les cinq items les plus signalés.**
 #
-#   `🔒` (prérequis homelab) était capté puis classé comme un état non-ouvert :
+#   `🔒` (un prérequis) était capté puis classé comme un état non-ouvert :
 #        quatre items OUVERTS, jamais dérivés.
 #   `🔴` n'était pas dans l'alternative du tout : `- 🔴 **[AB-58] …` ne matchait
 #        pas, donc l'item était absent de l'inventaire ENTIER.
 #
 # L'outil annonçait « 15 ouvertes » là où la passe de vérité du 10/09 en a
 # recompté **20** — et l'écart, ce sont exactement ces cinq-là. L'humain lit ses
-# chantiers depuis la forge : il n'y aurait jamais vu les prérequis du homelab.
+# chantiers depuis la forge : il n'y aurait jamais vu ces prérequis.
 #
 # C'est le MÊME défaut que le motif d'inventaire du backlog, corrigé le matin de
 # ce jour-là. Une marque qui attire l'œil de l'humain aveugle la machine, parce
@@ -106,7 +106,8 @@ def _entete(source: str) -> str:
 # échappaient toutes — « 105 entrées » sur 166, et cinq fiches sans issue. La
 # règle (états ≠ qualificatifs) vit désormais dans `_fiches.py`, la définition
 # partagée par les trois lecteurs du backlog.
-ETATS = {"livré": "✅", "pause": "⏸️", "ouvert": "ouvert"}
+# Un mandat n'est jamais « ouvert » : il n'a donc pas d'issue sur la forge.
+ETATS = {"livré": "✅", "pause": "⏸️", "ouvert": "ouvert", "mandat": "◆"}
 
 
 def items(fiches: dict) -> list[dict]:
@@ -128,7 +129,7 @@ def items(fiches: dict) -> list[dict]:
 
 
 SENS = {
-    "🔒": "🔒 **Prérequis du homelab** — bloquant le jour où le brain quitte le "
+    "🔒": "🔒 **Prérequis** — bloquant le jour où le brain quitte le "
           "loopback, pas avant.",
     "🔴": "🔴 **Signalé urgent dans le backlog.**",
 }
@@ -168,7 +169,7 @@ def renvoi_d_archive(projet: str, source: str | None) -> str:
 
 def corps_issue(item: dict) -> str:
     # Le qualificatif est porté dans le corps : sur la forge, le titre seul ne
-    # dit pas qu'un item est un prerequis homelab, et c'est justement ce que
+    # dit pas qu'un item est un prerequis, et c'est justement ce que
     # l'humain vient y lire.
     tete = SENS.get(item.get("marque") or "", "")
     tete = f"{tete}\n\n" if tete else ""

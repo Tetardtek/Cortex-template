@@ -1,0 +1,14 @@
+# Ce que TON dépôt `profil/` ne suit pas, s'il devient un dépôt à part.
+#
+# Le `.gitignore` du brain tait ces fichiers tant que `profil/` est un simple dossier.
+# Un dépôt à lui n'en hérite pas : sans ce fichier, `git add .` les embarquait, et le
+# premier `git push` les envoyait sur ta forge.
+#
+# Ce sont les chemins privés de `profil/`, ceux que le moteur n'indexe jamais.
+# Tu veux en versionner un, sur une forge que tu sais privée ? `git add -f <chemin>`,
+# ou retire sa ligne.
+/identity/
+/capital.md
+/objectifs.md
+/bact/
+/gaming/

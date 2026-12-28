@@ -422,6 +422,22 @@ def execute(sql: str, params: tuple = (), commit_msg: str | None = None,
     return _sqlite_execute(sql, params)
 
 
+@_serialise
+def _dolt_journaliser(message: str, tables: list[str]) -> None:
+    _dolt_commit(message, tables)
+
+
+def journaliser(message: str, tables: list[str]) -> None:
+    """Le commit Dolt d'une écriture DÉJÀ faite par `execute(...)` sans `commit_msg` — rien sur SQLite.
+
+    Pour l'appelant qui doit distinguer l'échec de l'écriture de celui du journal : avec
+    `commit_msg`, les deux lèvent la même exception du même appel, et un rattrapage posé sur
+    l'un attrape l'autre (l'ouverture d'un claim prenait sa propre écriture pour celle d'un
+    concurrent quand le journal tombait — mesuré en relecture)."""
+    if BACKEND == 'dolt':
+        _dolt_journaliser(message, tables)
+
+
 def count(table: str, where: str = '1=1') -> int:
     """Raccourci COUNT(*) sur une table."""
     row = query_one(f"SELECT COUNT(*) as n FROM {table} WHERE {where}")

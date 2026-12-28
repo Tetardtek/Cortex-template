@@ -328,7 +328,31 @@ def semer(brain: Path) -> list[str]:
                 dst.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(f, dst)
                 semes.append(str(f.relative_to(prog)))
+    if semer_le_gitignore_de_profil(prog, brain):
+        semes.append(GITIGNORE_PROFIL)
     return semes
+
+
+GITIGNORE_PROFIL = "profil/.gitignore"
+
+
+def semer_le_gitignore_de_profil(prog: Path, brain: Path) -> bool:
+    """`profil/` ne se sème pas (ses entrées sont des liens), sauf son `.gitignore` : sans
+    lui, `profil/` devenu dépôt embarque l'identité au premier `git add .`. Il se pose même
+    dans un dépôt existant, là où il sert — jamais par-dessus un `.gitignore`, ni dans un
+    dépôt qui suit déjà un de ces chemins : son propriétaire a choisi."""
+    src, dst = prog / GITIGNORE_PROFIL, brain / GITIGNORE_PROFIL
+    if not src.is_file() or dst.exists() or dst.is_symlink():
+        return False
+    if (dst.parent / ".git").exists():
+        prives = [l.strip("/") for l in src.read_text(encoding="utf-8").splitlines() if l.startswith("/")]
+        r = subprocess.run(["git", "-C", str(dst.parent), "ls-files", "--", *prives],
+                           capture_output=True, text=True)
+        if r.returncode != 0 or r.stdout.strip():
+            return False
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(src, dst)
+    return True
 
 
 BLOC_SATELLITES = ("# brain init : les satellites, des dépôts à part — ce dépôt ne les suit pas",
@@ -729,6 +753,47 @@ def principal(brain: Path) -> Path | None:
     return commun.parent if propre != commun else None
 
 
+# Le dossier d'un brain servi par le paquet n'a pas de noyau à lui : rien à y verrouiller (l'owner,
+# 8/10). Le verrou suivait le lien `noyau/` et se posait dans le programme INSTALLÉ ; `pipx upgrade`,
+# quand pipx passe par uv, ne pouvait plus en retirer les fichiers et laissait le programme sans sa
+# commande (mesuré le 27/12, 3.7.0 → 3.8.0).
+NOYAU_DU_PAQUET = "noyau/ est celui du programme installé : pas de verrou, `pipx upgrade` le remplace"
+
+
+def noyau_du_paquet(brain: Path) -> Path | None:
+    """Le noyau du programme INSTALLÉ, quand `noyau/` de ce brain est un lien vers lui ; None sinon.
+
+    Le lien, pas l'endroit d'où tourne ce script : sur une machine qui a aussi le paquet, un fork
+    cloné par git a son `noyau/` à lui, et garde son verrou même servi par le `vue.py` du paquet.
+    Le même critère que le contrôle du doctor (`_programme_a_part.py`)."""
+    lien = brain / "noyau"
+    if not lien.is_symlink():
+        return None
+    reel = lien.resolve()
+    return reel if any((d / MARQUE_PROGRAMME).exists() for d in (reel, *reel.parents)) else None
+
+
+def verrouilles(noyau: Path) -> list[Path]:
+    """Ce que son propriétaire ne peut plus écrire — dossiers compris, le noyau lui-même aussi."""
+    return [p for p in [noyau, *noyau.rglob("*")]
+            if not p.is_symlink() and not p.stat().st_mode & stat.S_IWUSR]
+
+
+def rouvrir_le_paquet(noyau: Path) -> str:
+    """Lever le verrou qu'une version d'avant a laissé. Un programme d'un autre compte ne s'ouvre
+    pas d'ici : c'est dit, et la vue se construit quand même."""
+    for p in verrouilles(noyau):
+        try:
+            p.chmod(p.stat().st_mode | stat.S_IWUSR)
+        except PermissionError:
+            pass                                   # compté juste dessous, jamais tu
+    restes = verrouilles(noyau)
+    if restes:
+        return (f"⚠️ {len(restes)} entrée(s) du noyau installé restent en lecture seule (un autre compte ?) : "
+                "c'est à lui de mettre le programme à jour")
+    return NOYAU_DU_PAQUET
+
+
 def droit_d_ecrire(brain: Path, ecrire: bool) -> None:
     """Le noyau en lecture seule, ou rendu à l'écriture — fichiers ET dossiers, `noyau/`
     compris : sans lui, un `mv noyau/agents …` passait (3/10)."""
@@ -792,6 +857,9 @@ def main() -> int:
     if not noyau.is_dir():
         print("brain vue : pas de noyau/agents/ — ce brain n'a pas de vue à construire.")
         return 0
+    if o.deverrouiller and (paquet := noyau_du_paquet(brain)) is not None:
+        print(rouvrir_le_paquet(paquet))
+        return 1 if verrouilles(paquet) else 0
     if o.deverrouiller:
         droit_d_ecrire(brain, True)
         print("noyau/ modifiable — `brain vue --construire` le rendra à sa posture")
@@ -844,6 +912,13 @@ def main() -> int:
         depot = principal(brain)
         if depot is not None:
             print(dit_le_worktree(depot))
+        elif (paquet := noyau_du_paquet(brain)) is not None:
+            if n := len(verrouilles(paquet)):
+                print(f"  ⚠️ {n} entrée(s) du noyau installé en lecture seule : "
+                      "`pipx upgrade` peut casser le programme")
+                a_faire = True
+            else:
+                print(f"  {NOYAU_DU_PAQUET}")
         elif ecrit_le_kernel(brain):
             print("  noyau/ modifiable (posture qui écrit le kernel)")
         elif ouvert:
@@ -859,6 +934,9 @@ def main() -> int:
     if depot is not None:                          # un worktree : jamais verrouillé
         droit_d_ecrire(brain, True)
         print(dit_le_worktree(depot))
+        return 1 if bloque else 0
+    if (paquet := noyau_du_paquet(brain)) is not None:      # jamais verrouillé, rouvert s'il l'était
+        print(f"  {rouvrir_le_paquet(paquet)}")
         return 1 if bloque else 0
     ecrire = ecrit_le_kernel(brain)
     droit_d_ecrire(brain, ecrire)

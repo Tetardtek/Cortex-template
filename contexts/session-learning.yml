@@ -55,9 +55,10 @@ L1:
   - BRAIN-INDEX.md                  # aiguillage BSI — les claims et signaux sont en base
 
 # L2 — Track conditionnelle (~3%)
-# "brain boot learning/<piste>" → charge learning/<piste>.md ou learning/<piste>/
+# "brain boot learning/<piste>" → charge la fiche de la piste : learning/<piste>/README.md,
+# son index et ses liens. Une piste est un dossier ; aucun autre chemin n'est essayé.
 L2:
-  template: "learning/{project}.md"
+  template: "learning/{project}/README.md"
   extras: []
   fallback: null
 

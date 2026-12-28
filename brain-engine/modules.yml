@@ -22,6 +22,9 @@ modules:
       - locks
       - sessions
       - signals
+      - signal_etats
+      - claim_fermetures
+      - signal_cles
       - handoffs
       - claims_archive
       - sessions_archive
@@ -49,6 +52,41 @@ modules:
       - intention_edges
       - intention_sessions
       - intention_tags
+
+  file:
+    pour: "le travail à venir, machine par machine, et les fiches que l'owner épingle"
+    core: [file]
+    tables:
+      - file_entrees
+      - file_propositions
+      - file_activites
+      - file_executants
+      - file_invitations
+      - epingles
+
+  demandes:
+    pour: "ce qu'une session demande à l'owner de lancer — lancé par son interface, jamais par le moteur"
+    core: [demandes]
+    tables:
+      - demandes
+
+  questions:
+    pour: "ce qu'une session fait trancher à l'owner sans se bloquer — il répond quand il veut, la réponse revient citée"
+    core: [questions]
+    tables:
+      - questions
+      - questions_formulaires
+      - questions_brouillons
+      - questions_brouillons_versions
+      - questions_brouillons_invitations
+      - questions_brouillons_notes
+      - questions_brouillons_remplacements
+      - questions_poses
+
+  disque:
+    pour: "les dossiers qu'un pilote ou l'owner garde — jamais « pourrait partir », jusqu'à ce qu'on lève la garde"
+    tables:
+      - gardes
 
   chantiers:
     pour: les chantiers qui regroupent des décisions

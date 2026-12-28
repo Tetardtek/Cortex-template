@@ -202,7 +202,7 @@ orchestrator-scribe, capture ce pattern dans orchestration-patterns.md
 > Le lancement et la supervision d'agents passent par le palier c : l'`orchestrator`
 > compose et juge, un worker travaille dans son worktree, `dev/autonome` accueille.
 
-> Validé en prod : sess-20260314-1920-supervisor — 2026-03-14
+> Validé en usage réel — 2026-03-14
 > Contexte : sprint dual-agent d'un projet (back + front) supervisé depuis une fenêtre dédiée
 
 **Principe : extraire la logique d'exécution pour ne laisser à l'humain que les bifurcations décisionnelles.**

@@ -3,7 +3,7 @@
 """Les claims ouverts dont la session Claude Code ne vit plus — NOMMÉS, jamais fermés.
 
 Le BSI sait qui a un claim, pas qui lit encore. Le 29/09, un claim `explore`
-restait ouvert, terminal fermé, et personne ne le voyait : le têtard du plugin
+restait ouvert, terminal fermé, et personne ne le voyait : le compagnon du plugin
 Quickshell le montrait, rien dans le brain ne s'en servait. Tranché par l'owner le
 2/10 : les orphelins sont **signalés au boot, jamais fermés d'office** — une
 session parquée peut revenir, et fermer le claim d'une session vivante est la
@@ -32,12 +32,33 @@ et que son processus existe. Un claim porté par une identité ANTÉRIEURE d'une
 session vivante (parquée puis reprise) n'est pas orphelin : la filiation est
 lue dans ces mêmes fichiers (`scripts/lib/filiation.py`).
 
+── Vivant, dans Codex ──────────────────────────────────────────────────────
+
+Une session Codex n'a pas de fichier dans `~/.claude/sessions` : jugée par lui, elle
+passait pour un fantôme dès son boot (vu le 20/12). Codex garde ses fils dans un démon
+de fond, et un processus `codex` tient ouvert le fichier de chaque fil chargé —
+`rollout-<date>-<identité>.jsonl`, dont le NOM porte l'identité du claim. Un claim dont
+le client est `codex` est donc vivant si un processus `codex` tient ce fichier ; seul le
+nom est lu, jamais le contenu. Une session reprise (`/resume`) garde son identité : pas
+de filiation à suivre.
+
+── Vivant, dans Antigravity ────────────────────────────────────────────────
+
+Une session Antigravity (CLI 1.6.1, mesuré le 20/12) tourne sous un processus `antigravity`
+qui tient un descripteur ouvert sur `…/presence/<identité>.lock` (fichier de 0 octet). Les
+fichiers `.lock` restent sur disque après fermeture : seule la tenue d'un descripteur ouvert
+dans `/proc/<pid>/fd` prouve la vie ; seul le nom cible du lien est lu, jamais un contenu.
+Reprise après redémarrage : même `ANTIGRAVITY_CONVERSATION_ID`, même verrou réouvert — pas
+de filiation à suivre.
+
 ── Ce qui ne se juge pas, et se dit ────────────────────────────────────────
 
 - un claim sans `agent_session` (ancien, ou ouvert hors d'une session) ;
 - un claim d'une autre machine (`sess_id` suffixé `.laptop`…) : ses processus
   ne sont pas ici ;
-- le dossier des sessions illisible : rien n'est déclaré orphelin.
+- le dossier des sessions illisible : rien n'est déclaré orphelin ;
+- un claim Codex ou Antigravity quand `/proc` ne se lit pas : rien n'est déclaré orphelin ;
+- un claim d'un autre outil dont on ne sait pas encore lire la vie.
 """
 
 from __future__ import annotations
@@ -105,17 +126,92 @@ def vivantes(sessions: list[dict], vivant=pid_vivant) -> set[str]:
     return ids
 
 
-def juger(claims: list, sessions: list[dict] | None, vivant=pid_vivant) -> tuple[list, list]:
-    """(orphelins, non jugés) — chacun (claim, raison). Pur, à `vivant` près."""
-    if sessions is None:
-        return [], [(c, 'sessions illisibles') for c in claims]
-    ici = vivantes(sessions, vivant)
+# Les clients (`scripts/lib/session_agent.py`), le nom de leurs processus, et le fichier
+# tenu ouvert dont le nom porte l'identité du claim.
+CODEX = 'codex'
+ANTIGRAVITY = 'antigravity'
+PROCESSUS_ANTIGRAVITY = ('antigravity', 'agy')     # les deux noms de processus mesurés (20/12, 24/12)
+CLAUDE_CODE = 'claude-code'
+_UUID = r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
+FIL_CODEX = re.compile(rf'/rollout-[^/]*?-({_UUID})\.jsonl$')
+VERROU_ANTIGRAVITY = re.compile(rf'/presence/({_UUID})\.lock$')
+
+
+def _vivantes_par_fd(comm: str | tuple[str, ...], motif: re.Pattern,
+                     proc: Path = Path('/proc')) -> set[str] | None:
+    """Les identités des fichiers `motif` qu'un processus `comm` tient ouverts — `None` si `/proc`
+    ne se lit pas. `comm` : un nom, ou les noms sous lesquels le même outil tourne.
+
+    Seule la CIBLE des liens de `/proc/<pid>/fd` est lue : un nom de fichier, jamais un contenu.
+    Un processus qu'on ne peut pas lire (parti entre-temps, à un autre) est passé."""
+    try:
+        dossiers = [d for d in proc.iterdir() if d.name.isdigit()]
+    except OSError:
+        return None
+    noms = (comm,) if isinstance(comm, str) else comm
+    ids: set[str] = set()
+    for d in dossiers:
+        try:
+            if (d / 'comm').read_text().strip() not in noms:
+                continue
+            descripteurs = list((d / 'fd').iterdir())
+        except OSError:
+            continue
+        for f in descripteurs:
+            try:
+                m = motif.search(os.readlink(f))
+            except OSError:
+                continue
+            if m:
+                ids.add(m.group(1))
+    return ids
+
+
+def vivantes_codex(proc: Path = Path('/proc')) -> set[str] | None:
+    """Les identités des fils qu'un processus `codex` tient ouverts — `None` si `/proc` ne se lit pas."""
+    return _vivantes_par_fd(CODEX, FIL_CODEX, proc)
+
+
+def vivantes_antigravity(proc: Path = Path('/proc')) -> set[str] | None:
+    """Les identités des verrous `presence/<uuid>.lock` qu'un processus Antigravity tient ouverts
+    — `None` si `/proc` ne se lit pas. Le processus s'appelle `antigravity` (mesuré le 20/12) ou
+    `agy` (mesuré le 24/12 : vivant sous ce nom, il était dit orphelin) ; pourquoi le nom diffère
+    n'est pas établi — la commande de lancement, ou la version de l'outil. Le verrou tenu ouvert
+    reste la preuve, le nom ne fait que borner où on la cherche."""
+    return _vivantes_par_fd(PROCESSUS_ANTIGRAVITY, VERROU_ANTIGRAVITY, proc)
+
+
+def juger(claims: list, sessions: list[dict] | None, vivant=pid_vivant,
+          codex: set[str] | None = None,
+          antigravity: set[str] | None = None) -> tuple[list, list]:
+    """(orphelins, non jugés) — chacun (claim, raison). Pur, à `vivant` près.
+
+    `codex` / `antigravity` : les identités tenues ouvertes (`vivantes_codex`,
+    `vivantes_antigravity`), `None` si elles ne se lisent pas. Chaque client n'est jugé QUE par
+    sa propre preuve de vie — jamais par celle d'un autre outil."""
+    ici = vivantes(sessions, vivant) if sessions is not None else None
     orphelins, non_juges = [], []
     for c in claims:
         if AUTRE_MACHINE.search(c.sess_id):
             non_juges.append((c, 'autre machine'))
         elif not c.agent_session:
             non_juges.append((c, 'sans identité de session'))
+        elif getattr(c, 'client', None) not in (None, CLAUDE_CODE, CODEX, ANTIGRAVITY):
+            # Un outil dont on ne sait pas lire la vie : le dire, pas le prendre pour un fantôme —
+            # le défaut qu'avait Codex à son arrivée.
+            non_juges.append((c, f'client {c.client} : pas de preuve de vie connue'))
+        elif getattr(c, 'client', None) == CODEX:
+            if codex is None:
+                non_juges.append((c, 'Codex : ses fils ouverts illisibles'))
+            elif c.agent_session not in codex:
+                orphelins.append((c, f'session Codex {c.agent_session[:8]}… que Codex ne tient plus ouverte'))
+        elif getattr(c, 'client', None) == ANTIGRAVITY:
+            if antigravity is None:
+                non_juges.append((c, 'Antigravity : ses verrous ouverts illisibles'))
+            elif c.agent_session not in antigravity:
+                orphelins.append((c, f'session Antigravity {c.agent_session[:8]}… qu\'Antigravity ne tient plus ouverte'))
+        elif ici is None:
+            non_juges.append((c, 'sessions illisibles'))
         elif c.agent_session not in ici:
             orphelins.append((c, f'session {c.agent_session[:8]}… sans processus vivant'))
     return orphelins, non_juges
@@ -148,7 +244,9 @@ def main() -> int:
             print(f'   {s["sessionId"][:8]}…  {s.get("kind", "?")}  pid {s.get("pid")}  '
                   f'« {(s.get("name") or "")[:40]} »')
         return 1
-    orphelins, non_juges = juger(claims, lire(dossier))
+    orphelins, non_juges = juger(claims, lire(dossier),
+                                 codex=vivantes_codex(),
+                                 antigravity=vivantes_antigravity())
     if a.quiet and not orphelins:
         return 0
     if orphelins:

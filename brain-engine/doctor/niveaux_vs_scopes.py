@@ -11,9 +11,8 @@ Mesuré le 05/09 :
     27 entrées sur 60 déclarées `donnee`, `artefact`, `etat` ou `satellite`
        — donc jamais distribuables — se résolvaient en scope `public`
 
-Sur les vingt-sept, **une seule était réellement indexée** : `learning/`, avec
-**1 365 chunks** portant `etf-finance/`, `montages-patrimoniaux/`,
-`genealogie-france/`. `public` est le scope du rôle le moins privilégié :
+Sur les vingt-sept, **une seule était réellement indexée** : `learning/`,
+qui porte ce que l'utilisateur apprend. `public` est le scope du rôle le moins privilégié :
 `_SCOPE_ACCESS['public'] == ['public']`.
 
 Les vingt-six autres étaient rattrapées par `is_private()` et `CORPUS_PATHS` —

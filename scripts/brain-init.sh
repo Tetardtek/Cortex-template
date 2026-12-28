@@ -79,11 +79,36 @@ if $A_PART; then
   done
   unset _d
 fi
+# ── Le nom de la machine ─────────────────────────────────────────────────────
 # Le nom de la MACHINE (desktop, laptop…), distinct du nom de l'instance : les
 # registres (`satellites.yml`, `secrets.yml`) déclarent par machine. Il valait
 # le nom de l'instance, et un laptop se déclarait `prod-laptop` quand la liste
 # attendait `laptop`.
-BRAIN_MACHINE="${BRAIN_MACHINE:-$BRAIN_NAME}"
+#
+# Sans réglage il valait ENCORE le nom du brain : `monbrain@monbrain` ne distingue
+# rien, et une seconde machine du même brain aurait porté le même nom (issue #33
+# du gabarit, première installation d'un tiers). Le défaut est le nom d'hôte,
+# ramené à des minuscules, des chiffres et des tirets ; `BRAIN_MACHINE=…` en
+# choisit un autre. Le nom du brain reste le dernier recours (hôte sans nom).
+#
+# En bash seul (`$HOSTNAME`, que bash renseigne lui-même) : ce bloc tourne AVANT le
+# contrôle des prérequis, et un `cut` ou un `sed` absent arrêtait l'installation ici,
+# sans un mot sur ce qui manque — la suite entière l'a montré.
+MACHINE_DEDUITE=false
+if [[ -z "${BRAIN_MACHINE:-}" ]]; then
+  MACHINE_DEDUITE=true
+  BRAIN_MACHINE="${HOSTNAME:-}"
+  BRAIN_MACHINE="${BRAIN_MACHINE%%.*}"
+  # Les minuscules lettre à lettre : `${x,,}` demande bash 4, et le bash de macOS est un 3.2.
+  _maj=ABCDEFGHIJKLMNOPQRSTUVWXYZ _min=abcdefghijklmnopqrstuvwxyz
+  for ((_i = 0; _i < 26; _i++)); do BRAIN_MACHINE="${BRAIN_MACHINE//${_maj:_i:1}/${_min:_i:1}}"; done
+  unset _maj _min _i
+  BRAIN_MACHINE="${BRAIN_MACHINE//[^a-z0-9]/-}"
+  while [[ "$BRAIN_MACHINE" == *--* ]]; do BRAIN_MACHINE="${BRAIN_MACHINE//--/-}"; done
+  BRAIN_MACHINE="${BRAIN_MACHINE#-}"
+  BRAIN_MACHINE="${BRAIN_MACHINE%-}"
+  BRAIN_MACHINE="${BRAIN_MACHINE:-$BRAIN_NAME}"
+fi
 ETAPES=13
 
 # ── Couleurs ─────────────────────────────────────────────────────────────────
@@ -140,10 +165,29 @@ node_suffit() {
   [[ "$maj" =~ ^[0-9]+$ && "$min" =~ ^[0-9]+$ ]] || return 1
   (( maj > 22 || (maj == 22 && min >= 12) || (maj == 20 && min >= 19) ))
 }
+# Un Node PRÉSENT qui ne démarre pas — une bibliothèque du système lui manque. Mesuré à la
+# première installation d'un tiers (Ubuntu 24.04 sous WSL, Node posé par nvm) : il lui fallait
+# `libatomic.so.1`, que rien ne citait ; ici il passait pour « absent », et l'étape 5 lisait sa
+# version sous `set -e` (issue #31 du gabarit). Rend 0 et dit pourquoi dans NODE_PANNE.
+NODE_PANNE=""
+node_en_panne() {
+  command -v node >/dev/null 2>&1 || return 1
+  local err
+  err=$(node --version 2>&1 >/dev/null) && return 1
+  NODE_PANNE="${err%%$'\n'*}"
+  NODE_PANNE="${NODE_PANNE:-aucun message}"
+  [[ "$err" != *libatomic* ]] || NODE_PANNE+=" — sur Debian et Ubuntu : sudo apt install libatomic1"
+  return 0
+}
 recommandes=()
 command -v claude >/dev/null 2>&1 || recommandes+=("Claude Code — npm install -g @anthropic-ai/claude-code")
-$PAQUET || node_suffit \
-  || recommandes+=("Node.js ^20.19 ou >= 22.12 (ici : $(node --version 2>/dev/null || echo absent)), pour le dashboard — nvm install --lts")
+if ! $PAQUET && ! node_suffit; then
+  if node_en_panne; then
+    recommandes+=("Node.js est installé mais ne démarre pas ($NODE_PANNE) — le dashboard demande Node.js ^20.19 ou >= 22.12")
+  else
+    recommandes+=("Node.js ^20.19 ou >= 22.12 (ici : $(node --version 2>/dev/null || echo absent)), pour le dashboard — nvm install --lts")
+  fi
+fi
 if $VERIFIER; then
   echo "✅ prérequis : python3 >= $PY_MIN, git — brain init peut tourner"
   for r in ${recommandes[@]+"${recommandes[@]}"}; do echo "⚠️  recommandé : $r"; done
@@ -278,6 +322,18 @@ if [[ -f "$BRAIN_ROOT/scripts/brain-statusline.sh" ]]; then
   esac
 fi
 
+# Ce qui est propre à cette instance — sa forge, ses machines. `collaboration.md`, la même
+# pour tous, y renvoie : sur un brain neuf le fichier n'existait pas, et la première session
+# le cherchait (issue #32 du gabarit). Un modèle à remplir, jamais par-dessus le sien.
+FORGE_LOCALE="$BRAIN_ROOT/profil/forge-locale.md"
+FORGE_MODELE="$PROGRAMME/profil/forge-locale.exemple.md"
+if [[ -e "$FORGE_LOCALE" || -L "$FORGE_LOCALE" ]]; then
+  ok "profil/forge-locale.md : le tien, laissé tel quel"
+elif [[ -f "$FORGE_MODELE" ]]; then
+  cp "$FORGE_MODELE" "$FORGE_LOCALE"
+  ok "profil/forge-locale.md posé — un modèle à remplir : ta forge, tes machines, tes outils"
+fi
+
 # ── Étape 3 — brain-compose.local.yml ────────────────────────────────────────
 echo ""
 echo "[ 3/$ETAPES ] brain-compose.local.yml..."
@@ -288,8 +344,21 @@ KERNEL_VERSION=$(grep '^version:' "$BRAIN_ROOT/brain-compose.yml" | awk '{print 
 # (voir le verrou plus bas). Écrit partout, il mentait à chaque fork.
 # Installé à part, `satellites.yml` ne dit que les satellites de l'utilisateur (décision de
 # l'owner, 8/10) : il n'y a pas de noyau dans le dossier, rien à verrouiller.
+#
+# La machine DE PLUS trouve `satellites.yml` déjà là à sa première installation (il arrive avec
+# le clone), et son `brain-compose.local.yml` le note alors. Un fork installé AVANT de déclarer
+# ses satellites reste la machine d'origine : relancer `brain init` lui coupait le push, sans
+# que git dise pourquoi (prévu par le premier fork d'un tiers, joué le 27/12).
 INSTANCE_MULTI=false
-[[ -f "$BRAIN_ROOT/satellites.yml" ]] && ! ${A_PART:-false} && INSTANCE_MULTI=true
+if [[ -f "$BRAIN_ROOT/satellites.yml" ]] && ! ${A_PART:-false}; then
+  # Ou sa posture le dit : un réplica installé avant cette note, ou configuré à la main. Celle de
+  # l'instance ACTIVE seulement : le fichier d'un master nomme aussi la posture de ses pairs.
+  if [[ ! -f "$LOCAL_COMPOSE" ]] \
+     || grep -qE "^write_mode: *[\"']?readonly_kernel" "$LOCAL_COMPOSE" \
+     || [[ "$(bash "$BRAIN_ROOT/scripts/posture-gate-check.sh" --posture 2>/dev/null || true)" == replica* ]]; then
+    INSTANCE_MULTI=true
+  fi
+fi
 WRITE_MODE=""
 $INSTANCE_MULTI && WRITE_MODE="write_mode: readonly_kernel   # machine de plus d'une instance : son noyau se lit, il ne se pousse pas"
 # Un fork (sans `satellites.yml`) lit son noyau : `noyau/` en lecture seule, ses
@@ -312,6 +381,10 @@ if [[ -f "$LOCAL_COMPOSE" ]]; then
     fi
   fi
 else
+  # Le nom de la machine s'écrit comme une CHAÎNE : nu, YAML lisait `off` ou `null` comme rien
+  # (identité incomplète), `On` comme vrai, `007` comme 7 — mesuré en relecture.
+  MACHINE_YAML=${BRAIN_MACHINE//\\/\\\\}
+  MACHINE_YAML=${MACHINE_YAML//\"/\\\"}
   cat > "$LOCAL_COMPOSE" << EOF
 # brain-compose.local.yml — Registre machine ($BRAIN_NAME)
 # NON VERSIONNÉ — gitignored.
@@ -319,7 +392,7 @@ else
 kernel_path: $BRAIN_ROOT
 kernel_version: "$KERNEL_VERSION"
 last_kernel_sync: "$(date +%Y-%m-%d)"
-machine: $BRAIN_MACHINE
+machine: "$MACHINE_YAML"
 ${WRITE_MODE}
 
 instances:
@@ -332,7 +405,10 @@ instances:
     active: true
 ${NOYAU_LECTURE}
 EOF
-  ok "brain-compose.local.yml créé"
+  ok "brain-compose.local.yml créé — machine : $BRAIN_MACHINE"
+  if $MACHINE_DEDUITE; then
+    info "le nom de cette machine vient de son nom d'hôte — pour un autre : la ligne machine: de brain-compose.local.yml"
+  fi
   if [[ -n "$NOYAU_LECTURE" ]]; then
     info "noyau: lecture — noyau/ se lit, tes retouches d'agents vont dans instance/agents/"
   fi
@@ -397,8 +473,14 @@ fi
 PUSH_VERROUILLE=false
 if $A_PART; then
   info "programme installé à part — le dossier est tes données, push laissé ouvert"
-elif [[ ! -f "$BRAIN_ROOT/satellites.yml" ]]; then
-  info "pas de satellites.yml — brain autonome, push laissé ouvert"
+elif ! $INSTANCE_MULTI; then
+  if [[ "$(git -C "$BRAIN_ROOT" remote get-url --push origin 2>/dev/null)" == no_push ]]; then
+    # Posé par une version d'avant, ou à la main : on ne devine pas lequel, on le dit.
+    PUSH_VERROUILLE=true
+    warn "le push vers origin est coupé (no_push), et rien ici ne le demande — le résumé dit comment le rouvrir"
+  else
+    info "cette machine est celle d'origine — push laissé ouvert"
+  fi
 elif git -C "$BRAIN_ROOT" remote get-url origin >/dev/null 2>&1; then
   git -C "$BRAIN_ROOT" remote set-url --push origin no_push
   PUSH_VERROUILLE=true
@@ -479,7 +561,9 @@ fi
 # vite 8 (brain-ui) exige Node ^20.19 ou >= 22.12. La doc annonçait « 18+ » :
 # le build échouait sur une version qu'elle déclarait suffisante.
 NODE_OK=false
-if command -v node &>/dev/null && command -v npm &>/dev/null; then
+if node_en_panne; then
+  warn "Node.js est installé mais ne démarre pas ($NODE_PANNE) — brain-ui ne sera pas construit"
+elif command -v node &>/dev/null && command -v npm &>/dev/null; then
   nv=$(node --version | tr -d v)
   if node_suffit; then
     ok "Node.js $nv / npm $(npm --version)"
@@ -690,7 +774,7 @@ fi
 # est un hook `PreToolUse` du projet : il s'ajoute à `.claude/settings.json`
 # sans toucher au reste — un hook à toi reste à côté.
 echo ""
-echo "[13/$ETAPES] Les gardes de Claude Code (lecture, commandes)..."
+echo "[13/$ETAPES] Les réglages de Claude Code (gardes de lecture et des commandes, briefing du boot)..."
 if python3 "$BRAIN_ROOT/scripts/garde-lecture.py" brancher --brain "$BRAIN_ROOT" >/dev/null; then
   ok "garde de lecture branché — aucun sous-agent ne lit le personnel (.claude/settings.json)"
 else
@@ -706,6 +790,14 @@ if [[ -f "$BRAIN_ROOT/scripts/garde-commandes.py" ]]; then
   else
     warn "le garde des commandes n'est pas posé — relancer : python3 scripts/garde-commandes.py brancher"
   fi
+fi
+# Et le briefing du boot, dans les mêmes réglages : un hook `SessionStart` du projet, qui
+# calcule le briefing à l'ouverture d'une session. L'installation ne le posait pas : sur un
+# brain neuf, le briefing ne se déclenchait jamais seul (issue #34 du gabarit).
+if python3 "$BRAIN_ROOT/scripts/briefing.py" --brancher --brain "$BRAIN_ROOT" >/dev/null; then
+  ok "briefing du boot branché — calculé à l'ouverture d'une session (.claude/settings.json : SessionStart)"
+else
+  warn "le briefing du boot n'est pas branché — relancer : python3 scripts/briefing.py --brancher"
 fi
 # Installé à part, le programme est hors du dossier : Claude Code ne lit ni le noyau
 # ni les agents (des liens vers lui) sans permission. Il est déclaré dans les mêmes
@@ -800,8 +892,15 @@ echo ""
 # Le résumé dit ce que le setup a FAIT : ce message était inconditionnel, et
 # chaque fork lisait « verrouillé » alors que son push était ouvert.
 if $PUSH_VERROUILLE; then
-  info "Le push vers origin est verrouillé (write_mode: readonly_kernel) : cette machine lit le noyau de l'instance."
-  info "Pour pousser quand même : git remote set-url --push origin <url>"
+  if $INSTANCE_MULTI; then
+    info "Le push vers origin est verrouillé (write_mode: readonly_kernel) : cette machine lit le noyau de l'instance."
+    info "C'est en fait ta machine d'origine, réinstallée ? Retire aussi la ligne write_mode de brain-compose.local.yml."
+  else
+    info "Le push vers origin est coupé (no_push). Une version d'avant le coupait à un fork qui déclarait ses satellites."
+  fi
+  info "Pour pousser quand même : git remote set-url --push origin $(git -C "$BRAIN_ROOT" remote get-url origin 2>/dev/null || echo '<url>')"
+elif $INSTANCE_MULTI; then
+  info "Pas de remote origin : rien à verrouiller. Relancer brain init après l'avoir ajouté."
 else
   info "Ton fork est à toi : le push vers origin est ouvert."
 fi

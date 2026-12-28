@@ -12,8 +12,8 @@ La filiation est ÉCRITE, pas devinée. Chaque session a un fichier
 `~/.claude/sessions/<pid>.json`. Celle qui a été parquée y porte
 `parkedJobId`, qui est le PRÉFIXE de l'identité de celle qui l'a reprise :
 
-    211351.json   sessionId da05c924-…   parkedJobId 5db52755
-    586006.json   sessionId 5db52755-…   jobId       5db52755
+    111111.json   sessionId aaaa1111-…   parkedJobId bbbb2222
+    222222.json   sessionId bbbb2222-…   jobId       bbbb2222
 
 Ce module suit ces liens à rebours, de proche en proche (une session reprise
 peut l'être encore), et rend les identités antérieures, la plus proche d'abord.

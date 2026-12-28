@@ -142,8 +142,10 @@ capacites:
   brain_agents:
     nature: core
     brique: persistance
-    http: ["GET /agents"]
-    mecanisme_http: [disque, modele]
+    http: ["GET /agents", "GET /agents/{agent_id}"]
+    # `[disque]` seul depuis le 24/12/2026 : le `modele` déclaré jusque-là n'a jamais existé —
+    # un `re.search` lu par l'instrument comme la route `/search`. Corrigé chez lui.
+    mecanisme_http: [disque]
     mcp: brain_agents
     mecanisme: [disque, http]
     pourquoi: >-
@@ -302,7 +304,7 @@ capacites:
   # `teams/*.yml`, des presets de mars qu'aucun appelant ne lisait, et qui ne
   # partaient pas au gabarit. Les presets sont archivés dans le brain.
 
-  # `infra` et `logs` retirés le 29/09 (brain#294) : `GET /infra` et
+  # `infra` et `logs` retirés le 29/09 : `GET /infra` et
   # `GET /logs/{project}` ne lisaient que pm2 — absent sous systemd — et
   # `/infra` rendait une liste de services écrite en dur (Apache, Gitea) qui
   # ne tournent pas chez un fork. Aucun appelant. L'état des services :
@@ -318,6 +320,152 @@ capacites:
     pourquoi: >-
       Notifie le daemon `ambient/`, qui consomme `identity/` — de la donnée
       d'instance, sortie du dépôt le 10/09.
+
+  fiches:
+    nature: instance
+    brique: ~
+    http:
+      - GET /fiches
+      - "GET /fiches/{fiche}"
+      - GET /fiches/mandat/forme
+      - "POST /fiches/{fiche}/mandat/composer"
+    mecanisme_http: [disque, sousproc]   # l'état d'une place demande la posture de la machine
+    mcp: ~
+    mecanisme: ~
+    pourquoi: >-
+      Les fiches du backlog, lues dans leurs index générés — le format que tient
+      `index_backlog.py`, le même lecteur que « en cours » de `/focus`.
+      Un identifiant n'est jamais un chemin : la fiche se trouve par son index.
+      La fiche numéro 0 d'un projet est son mandat : sa lecture rend ses places
+      et leur état calculé, `forme` dit ce que ce moteur sait en lire, et
+      `composer` rend le texte d'un mandat proposé sans rien écrire.
+
+  forge:
+    nature: instance
+    brique: ~
+    http:
+      - GET /forge/pulls
+      - GET /forge/issues
+    mecanisme_http: ~          # la lecture vit dans forge_relais.py, que la mesure ne suit pas
+    mcp: ~
+    mecanisme: ~
+    pourquoi: >-
+      Les PR et issues des projets, lues sur la forge par le moteur pour que
+      l'interface n'ait ni jeton ni client Gitea. Le jeton de lecture est
+      nommé par `BRAIN_FORGE_JETON`, jamais choisi par défaut. Le réseau vers la
+      forge vit dans `forge_relais.py` : la mesure des mécanismes ne le suit pas.
+
+  doctor:
+    nature: instance
+    brique: ~
+    http:
+      - GET /doctor
+      - POST /doctor
+    mecanisme_http: ~          # la logique vit dans doctor_relais.py, que la mesure ne suit pas
+    mcp: ~
+    mecanisme: ~
+    pourquoi: >-
+      Le doctor lancé d'un clic et son dernier rapport parsé, pour la console de l'owner
+      (R4). La sortie brute n'est jamais servie ; un seul doctor à la fois.
+
+  programme:
+    nature: instance
+    brique: ~
+    http:
+      - GET /programme
+    mecanisme_http: [disque]   # ce que la mesure voit ; le reste vit dans programme_relais.py
+    mcp: ~
+    mecanisme: ~
+    pourquoi: >-
+      L'état du programme : version, relevé des versions de l'amont, satellites, unités.
+      Les outils gardent leur logique (`brain satellites --json`,
+      `brain-engine.sh unites`) ; la route ne fait jamais attendre.
+
+  versions:
+    nature: instance
+    brique: ~
+    http:
+      - GET /versions
+    mecanisme_http: [disque]
+    mcp: ~
+    mecanisme: ~
+    pourquoi: >-
+      Ce qui est publié (le dernier tag du gabarit, signé ou non, et le registre), ce qui
+      partirait (les fusions depuis `programme/vX.Y.Z`, le CHANGELOG), la version de chaque
+      machine — pour décider de publier depuis l'interface. Lecture seule : publier
+      reste un geste de l'owner.
+
+  publication:
+    nature: instance
+    brique: ~
+    http:
+      - GET /publication/essais
+      - POST /publication/essais
+    mecanisme_http: ~          # la logique vit dans publication_relais.py, que la mesure ne suit pas
+    mcp: ~
+    mecanisme: ~
+    pourquoi: >-
+      Les essais de publication lancés d'un clic (le rendu du gabarit, un fork neuf, un
+      fork qui reçoit la version) et leur verdict, pour la vue « Version » de l'interface.
+      Rien n'est poussé, tagué ni publié : ces gestes restent ceux de l'owner.
+      Un seul à la fois, refusé sur une machine saturée.
+
+  charge:
+    nature: instance
+    brique: ~
+    http:
+      - GET /machine/charge
+      - GET /machine/charge/historique
+    mecanisme_http: [disque]
+    mcp: ~
+    mecanisme: ~
+    pourquoi: >-
+      La charge de la machine qui sert le moteur : `/proc` (CPU, mémoire, PSI,
+      processus lourds), le journal d'oomd (un sous-processus), et l'historique
+      d'un fichier local que seul le relevé écrit. Ni brique du CORE ni
+      base : ce sont des mesures d'une machine, pas des données du brain. Le
+      journal d'oomd passe par `charge.py`, que la mesure des mécanismes ne suit
+      pas : elle voit `disque`, et c'est ce que ce bloc déclare. Pas
+      d'outil MCP : les pilotes la lisent par `brain charge`, l'interface par HTTP.
+
+  disque:
+    nature: instance
+    brique: ~
+    http:
+      - GET /machine/disque
+      - POST /machine/cible
+      - POST /machine/garde
+      - POST /machine/garde/lever
+    mecanisme_http: [base, disque]
+    mcp: ~
+    mecanisme: ~
+    pourquoi: >-
+      La place sur le disque des dépôts, par projet : la place libre (`statvfs`,
+      à chaque appel), et l'inventaire — dépôts, worktrees, compilations, les sessions qui y
+      travaillent, ce qui pourrait partir — mesuré par `du` en tâche de fond, au plus toutes
+      les 30 minutes. Pas une brique du CORE : des mesures d'une machine, les claims lus en
+      base. Rien ne s'y supprime : le moteur montre, l'owner décide. Les dossiers de compilation des sessions,
+      un par claim sous `compilations/` : `POST /machine/cible` crée celui d'un claim
+      ouvert, pour `brain cible`, ou le reprend d'un claim fermé ; l'inventaire dit son claim
+      et s'il pourrait partir. Les gardes : `POST /machine/garde` garde un dossier,
+      pour quelques jours ou jusqu'à ce qu'on la lève, et il n'est plus proposé au ménage.
+      Pas d'outil MCP : l'interface par HTTP.
+
+  jetons:
+    nature: instance
+    brique: ~
+    http:
+      - GET /machine/jetons
+    mecanisme_http: [base, disque]
+    mcp: ~
+    mecanisme: ~
+    pourquoi: >-
+      La consommation de jetons, par session : relue des journaux de Claude Code
+      (`usage` de chaque réponse, une par identifiant ; les compactages, leurs tailles avant
+      et après), agrégée par jour et par projet ; chaque session rattachée à son claim, lu en
+      base. Rien du texte des journaux n'en sort. Relue en tâche de fond, la suite seulement,
+      au plus toutes les 5 minutes. Pas une brique du CORE : des mesures d'une machine.
+      L'interface par HTTP.
 
   ws:
     nature: instance
@@ -347,11 +495,20 @@ capacites:
       - POST /bsi/locks
       - "DELETE /bsi/locks/{filepath:path}"
       - GET /bsi/network
-    mecanisme_http: [base, disque]
+      - GET /bsi/signals
+      - POST /bsi/signals
+      - POST /bsi/signals/annonce
+      - "POST /bsi/signals/{sig_id}/accuser"
+      - "POST /bsi/signals/{sig_id}/suivi"
+      - "POST /bsi/signals/{sig_id}/rappel"
+      - POST /bsi/sessions/contexte
+      - "POST /bsi/claims/{sess_id}/echeance"
+      - GET /bsi/auteurs-par-repli
+    mecanisme_http: [base, disque, sousproc]   # la machine d'un claim se lit par la posture (signaux de brouillon)
     mcp: ~
     mecanisme: ~
     pourquoi: >-
-      `bsi.py` est une brique du CORE, exposée par NEUF routes HTTP et par AUCUN
+      `bsi.py` est une brique du CORE, exposée par SEIZE routes HTTP et par AUCUN
       outil MCP. L'asymétrie HTTP/MCP demeure ; celle qui comptait vraiment est
       soldée.
 
@@ -400,6 +557,167 @@ capacites:
       ce fichier. L'étendre au contrat est la suite naturelle.
 
       Deux questions restent à trancher sur le reste.
+
+  file:
+    nature: core
+    brique: file
+    http:
+      - GET /file
+      - GET /file/tient
+      - POST /file
+      - POST /file/suivant
+      - POST /file/ordre
+      - POST /file/propositions
+      - "POST /file/propositions/{prop_id}/accepter"
+      - "POST /file/propositions/{prop_id}/refuser"
+      - GET /file/propositions/passees
+      - "POST /file/propositions/{prop_id}/rejouer"
+      - "POST /file/{entree_id}/prendre"
+      - "POST /file/{entree_id}/finir"
+      - "POST /file/{entree_id}/retirer"
+      - "POST /file/{entree_id}/basculer"
+      - "GET /file/{entree_id}/activites"
+      - "POST /file/{entree_id}/activite"
+      - "POST /file/{entree_id}/proposer"
+      - "POST /file/{entree_id}/decliner"
+      - "POST /file/{entree_id}/reprendre-entree"
+      - GET /file/invitations
+      - "POST /file/{entree_id}/invitations"
+      - "POST /file/{entree_id}/invitations/accepter"
+      - "POST /file/{entree_id}/invitations/decliner"
+      - "POST /file/{entree_id}/invitations/revoquer"
+      - GET /file/ancien-chemin
+      - GET /epingles
+      - POST /epingles
+      - POST /epingles/ordre
+      - "DELETE /epingles/{epingle_id}"
+    # La base est atteinte par la brique `file` (un `Depot`), que la mesure ne suit pas
+    # hors de `server.py` ; et directement par la porte : l'état des claims
+    # des exécutants (`claims`, `claims_archive`), lu à côté de la file. D'où `base`.
+    # `sousproc` : une route qui émet un signal de l'owner tente le réveil de sa destinataire,
+    # qui lit la posture de la machine par un sous-processus — vu par la mesure depuis que
+    # l'instrument suit une fonction passée par référence (24/12/2026).
+    mecanisme_http: [base, disque, sousproc]
+    mcp: ~
+    mecanisme: ~
+    pourquoi: >-
+      La file de tâches, une par machine pour tous les chantiers, et les fiches que
+      l'owner épingle sur le tableau de bord ou sur un chantier. Les règles
+      (rang, états, propositions, épingles) vivent dans la brique `file` ; les DROITS
+      à la porte : l'owner fait tout, une session pilote ajoute, prend, finit et
+      propose, les autres lisent ; l'activité d'une entrée prise (l'étape en cours) se
+      dit par celle qui la tient, ou l'owner. Provisoire jusqu'à l'identité de l'owner dans son
+      interface : une écriture de la boucle locale sans session derrière compte comme
+      celle de l'owner. `disque` : le nom de la machine et les peers (le fichier local
+      de l'instance), et la charge mesurée pour « place pour du lourd » ; la base,
+      par la brique, et par la porte pour l'état des claims des exécutants : chaque
+      entrée rend les workers à qui le pilote l'a confiée (`bsi-claim.sh open …
+      --entree`), leur statut et leur dernier signe de vie. Les gardes
+      du geste, tenues par la brique et non par la mémoire d'un modèle : un worker
+      s'ouvre sur l'entrée que son pilote tient, une entrée ne se ferme pas sans
+      trace (un lien), une PR (`brain-forge.py create`) demande à `GET /file/tient`
+      si la session tient une entrée prise ; et `GET /file` rend ses `ecarts` (une
+      session vivante hors de la file, une entrée sans étape depuis plus d'1 h, une
+      entrée orpheline). Un ordre proposé s'accepte réarrangé par l'owner
+      (« acceptée, modifiée », l'ordre appliqué gardé) ; les propositions passées se
+      relisent, récentes d'abord, et se rejouent — un geste neuf de l'owner, la
+      proposition d'origine ne change pas. Pas d'outil MCP : les sessions passent par
+      `brain file`, l'interface par HTTP.
+
+  demandes:
+    nature: core
+    brique: demandes
+    http:
+      - GET /demandes
+      - POST /demandes
+      - "POST /demandes/{demande_id}/lancer"
+      - "POST /demandes/{demande_id}/fin"
+      - "POST /demandes/{demande_id}/refuser"
+      - "POST /demandes/{demande_id}/retirer"
+      - "POST /demandes/{demande_id}/suivi"
+      - "GET /demandes/{demande_id}/pr"
+    # La base par la brique ; `disque` : le nom de la machine (la signature `owner@<machine>`) ;
+    # `sousproc` : la fin d'une demande émet un signal de l'owner, dont le réveil lit la posture
+    # de la machine par un sous-processus — vu par la mesure depuis le 24/12/2026.
+    mecanisme_http: [disque, sousproc]
+    mcp: ~
+    mecanisme: ~
+    pourquoi: >-
+      Ce qu'une session demande à l'owner de lancer (une fusion, un commit de la zone
+      noyau), au lieu de lui faire recopier une commande. La session pose la
+      demande ; l'owner la relit en entier dans son interface et la lance d'un clic —
+      sur son poste : le moteur ne lance jamais rien. La fin (son code, la sortie si
+      l'owner la renvoie ou si la session surveille) revient à la session par un
+      signal signé `owner@<machine>`. Pas d'outil MCP : les sessions passent par
+      `brain demande`, l'interface par HTTP. Une demande lancée et surveillée dit aussi à
+      la session ses deux états en cours de route (« démarrée », puis « en cours » si elle
+      tourne encore) : `suivi`, réservé au lanceur de l'owner par son mandat, sans texte ni
+      sortie, sans état gardé en base.
+
+  questions:
+    nature: core
+    brique: questions
+    http:
+      - GET /questions
+      - POST /questions
+      - "POST /questions/{formulaire_id}/repondre"
+      - "POST /questions/{formulaire_id}/retirer"
+      - "POST /questions/{formulaire_id}/reportee"
+      - "GET /questions/{formulaire_id}/image/{question_id}"
+      - GET /questions/brouillons
+      - POST /questions/brouillons
+      - "GET /questions/brouillons/{brouillon_id}"
+      - "POST /questions/brouillons/{brouillon_id}/versions"
+      - "POST /questions/brouillons/{brouillon_id}/invitations"
+      - "POST /questions/brouillons/{brouillon_id}/invitations/{invitation_id}/retirer"
+      - "POST /questions/brouillons/{brouillon_id}/notes"
+      - "POST /questions/brouillons/{brouillon_id}/remplacements/{remplacement_id}/prendre"
+      - "POST /questions/brouillons/{brouillon_id}/remplacements/{remplacement_id}/refuser"
+      - "POST /questions/brouillons/{brouillon_id}/poser"
+      - "GET /questions/brouillons/{brouillon_id}/versions/{version}"
+      - "POST /questions/brouillons/{brouillon_id}/verdicts"
+      - "POST /questions/brouillons/{brouillon_id}/clore"
+      - "GET /questions/{formulaire_id}/relecture"
+    # La base par la brique, et lue par la porte (la pose d'un formulaire, pour sa relecture) ;
+    # `disque` : le nom de la machine (la signature `owner@<machine>`, l'instance qui reçoit la
+    # copie d'une réponse) et le dossier d'état des images jointes ; `sousproc` : le script de
+    # posture, qui dit quels claims sont de cette machine. Ce qui est déclaré est ce qui EST :
+    # aucune route d'ici n'appelle un modèle. L'outil de parité en mesurait un (`modele`) par
+    # homonymie — un `.search` d'expression régulière lu comme la route `/search`. Corrigé chez
+    # lui le 24/12/2026 ; rien n'a été déclaré ici pour le faire taire.
+    mecanisme_http: [base, disque, sousproc]
+    mcp: ~
+    mecanisme: ~
+    pourquoi: >-
+      Ce qu'une session fait trancher à l'owner sans se bloquer : elle pose un
+      formulaire de 1 à 6 questions (une fiche, un en-tête, 2 à 4 options, trois lignes de
+      contexte, la prémisse vérifiée ou non, une image facultative — copiée à la pose dans un
+      dossier d'état, jamais gardée par son chemin) et continue son travail. L'owner seul y
+      répond (boucle locale, sans session : une session ne répond pas, ni à la sienne), en
+      partie s'il veut ; la réponse revient à la session par un signal signé `owner@<machine>`
+      qui la CITE telle quelle, avec le projet — et à l'instance si la session est fermée.
+      « Reportée » : la session a écrit le tranché dans la fiche, qui reste la source. Avant de
+      poser, un auteur peut déposer un brouillon, inviter une autre session à le relire et le
+      poser depuis lui : ce qui pèse attend sa note. Un seul claim ouvert agit par session,
+      déterminé par la porte et revérifié dans chaque transaction ; un brouillon n'existe que
+      pour son auteur, ses invitées et l'owner, et rien n'en part sur `/ws`. Pas d'outil MCP :
+      les sessions passent par `brain question` (les brouillons : en HTTP seulement pour
+      l'instant), l'interface par HTTP.
+
+  releve_owner:
+    nature: instance
+    brique: ~
+    http:
+      - GET /owner/sans-marque
+    mecanisme_http: [disque]
+    mcp: ~
+    mecanisme: ~
+    pourquoi: >-
+      Les gestes d'owner arrivés sans la marque, comptés par route, à relever avant de rendre
+      la marque obligatoire. Pas une brique du CORE : la lecture d'un fichier d'état de cette
+      machine, boucle locale seulement. Déclaré le 24/12/2026 en rattrapage, par lecture de la
+      route : elle lit un relevé et son journal de pertes sur le disque, et ne touche pas la
+      base.
 
   health:
     nature: diagnostic

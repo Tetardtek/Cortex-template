@@ -111,7 +111,7 @@ except Exception as e:                                     # noqa: BLE001
     print(f"❌ base injoignable : {e}"); sys.exit(2)
 
 if not tables and not vues:
-    print("✅ rien à retirer — la base suit le schéma"); sys.exit(0)
+    print("✅ rien à retirer"); sys.exit(0)
 
 for version, v in vues:
     print(f"  vue    {v:28}  (retirée en {version})")

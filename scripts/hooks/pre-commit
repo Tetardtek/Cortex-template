@@ -61,7 +61,7 @@ if [[ -n "$triggers" && -f "$BRAIN_WT/scripts/docs-generer.py" ]]; then
 fi
 
 # Un marqueur de conflit laissé dans un fichier se commite sans bruit : le
-# 27/09, `||||||| 5c73ba0` — la ligne de BASE d'une fusion diff3 — est entré
+# 27/09, `||||||| 1234567` — la ligne de BASE d'une fusion diff3 — est entré
 # dans une fiche du backlog et y est resté deux jours. `git diff
 # --check` les connaît tous (<<<<<<<, |||||||, =======, >>>>>>>) ; on ne garde
 # que ce motif-là, pas les espaces de fin de ligne qu'il signale aussi. Seules

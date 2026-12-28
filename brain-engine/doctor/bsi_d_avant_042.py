@@ -9,8 +9,7 @@ plus de table à tenir dans `BRAIN-INDEX.md`. Six mois plus tard, quatorze
 agents, trois contextes de boot et la spec elle-même décrivaient encore
 l'ancien monde. L'étape 7 de `session-orchestrator` faisait modifier
 `claims/<sess-id>.yml` et régénérer `BRAIN-INDEX.md ## Claims` — trouvé le 26/09
-en relisant brain#84, par hasard. Réécrits les 26-27/09 (brain#91,
-brain-profil#1) ; ce contrôle empêche le retour.
+en relisant une PR, par hasard. Réécrits depuis ; ce contrôle empêche le retour.
 
 ── Ce qu'il cherche ────────────────────────────────────────────────────────
 
@@ -167,7 +166,7 @@ def verifie(nom: str, obtenu, attendu) -> None:
 
 
 # 🔴 L'incident, recopié mot pour mot : l'étape 7 de session-orchestrator avant
-# brain#84 (`bd0d826^`). Quatre lignes sur six doivent rougir.
+# la correction. Quatre lignes sur six doivent rougir.
 INCIDENT = """7. BSI close claim
    → Modifier claims/<sess-id>.yml : status: open → closed, closed_at: <timestamp>
    → Régénérer la table BRAIN-INDEX.md ## Claims (source unique = claims/*.yml) :
@@ -178,7 +177,7 @@ INCIDENT = """7. BSI close claim
 
 def auto_epreuve() -> None:
     print("\nAUTO-ÉPREUVE\n")
-    verifie("l'incident du 26/09 : l'étape 7 d'avant brain#84 rougit sur 4 lignes",
+    verifie("l'incident du 26/09 : l'étape 7 d'avant la correction rougit sur 4 lignes",
             [n for n, _ in occurrences(INCIDENT)], [2, 3, 5, 6])
     verifie("« ## Claims » seul, sans « actifs », est attrapé",
             len(occurrences("Régénérer BRAIN-INDEX.md ## Claims")), 1)

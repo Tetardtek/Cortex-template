@@ -248,7 +248,7 @@ Niveau de protection : identique à KERNEL.md lui-même.
               Sans eux, l'autonomie est un risque. Avec eux, elle est sûre par construction.
 ```
 
-> BRAIN-011 — sess-20260315-1942-memory-coach
+> BRAIN-011
 
 ---
 

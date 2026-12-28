@@ -12,13 +12,16 @@
 
 | module | capacité | lignes | état |
 |---|---|---|---|
-| `persistance.py` | persistance — le pont vers la base | 291 | **24 garanties**, dont 3 sur la base vivante |
+| `persistance.py` | persistance — le pont vers la base, et la session dédiée aux écritures validées ensemble | 802 | **97 garanties**, dont 4 sur la base vivante — la transaction s'éprouve sur SQLite et sur un serveur Dolt jetables |
 | `modele.py` | le pont vers le modèle d'embedding | 55 | sorti de `recherche.py` par le test de la fondation |
 | `traces.py` | traces + écriture gouvernée | 188 | **17 garanties** · gel et commit confiné non couverts ici |
 | `bsi.py` | BSI — claims **et verrous** | 328 | **39 garanties**, cycle complet sur base jetable |
 | `recherche.py` | index+recherche — chercher | 227 | **17 garanties**, dont l'index réel : 6 057 chunks |
 | `indexation.py` | index+recherche — construire | 270 | **34 garanties**, sans modèle ni service |
 | `zones.py` | identité et zones | 122 | **25 garanties**, dont le registre réel |
+| `file.py` | la file de tâches et les épingles, ses gardes (une PR, un worker, une fin) et ses écarts, ses droits : la file ouverte à toutes les sessions, chacune à ses entrées | 1583 | **313 garanties**, sur base jetable — les droits se décident ici, la porte les applique (403) |
+| `demandes.py` | les demandes à l'owner : ce qu'une session lui demande de lancer | 230 | **24 garanties**, sur base jetable — rien ne s'y lance, les droits et les signaux restent à la porte |
+| `questions.py` | les questions à l'owner : ce qu'une session lui fait trancher sans se bloquer, l'image jointe copiée, la pose validée d'un bloc ; la co-écriture : brouillons, relecture par une autre session, pose depuis un brouillon | 1629 | **882 garanties**, sur base et dossier jetables (SQLite et un serveur Dolt jetable), le vrai BSI enrobé par l'essai ; `--brain` lit les six tables dans le schéma donné — les droits sur les formulaires posés et le réveil restent à la porte |
 
 ```bash
 python3 core/tests.py                      # tout ce qui ne demande aucun service
@@ -48,7 +51,7 @@ C'est le seul test qui prouve que le CORE **fonctionne**, par opposition à
 séparément et ne pas s'emboîter.
 
 ```bash
-python3 core/test_persistance.py                      # 21 garanties, aucun disque touché
+python3 core/test_persistance.py                      # 93 garanties, bases jetables (serveur Dolt lancé par l'essai)
 python3 core/test_persistance.py --dolt ~/Dev/Brain   # + lecture réelle, 35 tables
 ```
 

@@ -7,8 +7,8 @@ ne se corrige.**
 Le 17/09, `handoffs/LATEST.md` annoncait toujours :
 
     **neuf PR ouvertes**, et un ordre de fusion qui n'est pas libre.
-    brain#56  brain#57  brain#58  myeline#2
-    ⚠️ `brain#56` **AVANT** `myeline#2` (sinon le doctor rougit en permanence)
+    brain#3  brain#4  brain#5  myeline#2
+    ⚠️ `brain#3` **AVANT** `myeline#2` (sinon le doctor rougit en permanence)
 
 Les quatre etaient fusionnees depuis la veille. Le document ne se trompait pas
 sur un detail : il reclamait un travail deja fait, dans un ordre devenu sans
@@ -35,7 +35,7 @@ courant** sont juges.
 
     handoffs/LATEST.md · projets/*.md · workspace/live-states.md
 
-Un handoff **date** est un instantane : `myeline-soiree-20260915.md` a raison
+Un handoff **date** est un instantane : `myeline-soiree-20260101.md` a raison
 d'ecrire « neuf PR ouvertes », c'etait vrai ce soir-la. Le juger perime
 demanderait de reecrire l'histoire pour verdir un rouge — le piege de
 et. Le menteur n'est pas l'archive, c'est `LATEST` qui en recopie le
@@ -191,8 +191,8 @@ def annonce_attente(section: str) -> bool:
 # la premiere version faisait l'inverse. Elle rendait vert sur `LATEST.md`,
 # c'est-a-dire sur le seul defaut au monde qu'elle existait pour attraper :
 #
-#     l.80  « brain#58  la fiche projet — 4 liens morts, 3 etapes soldees »
-#     l.87  « `brain#56` n'active rien : la bascule vient apres son merge »
+#     l.80  « brain#5  la fiche projet — 4 liens morts, 3 etapes soldees »
+#     l.87  « `brain#3` n'active rien : la bascule vient apres son merge »
 #
 # « soldees » parle des etapes du chantier. « merge » est un substantif dans une
 # explication. Aucun des deux ne dit qu'une PR est fusionnee, et les deux
@@ -373,8 +373,8 @@ def faux_depot(racine: Path) -> Path:
     (d / "b.txt").write_text("1"); g("add", "."); g("commit", "-qm", "b")
     g("checkout", "-q", "main")
     g("merge", "--no-ff", "-q", "f1", "-m", "Merge pull request 'x' (#10) from f1 into main")
-    # les trois numeros du defaut reel du 17/09, pour le temoin plus bas
-    for n in (56, 57, 58):
+    # trois numeros annonces, pour le temoin plus bas
+    for n in (3, 4, 5):
         g("checkout", "-qb", f"r{n}")
         (d / f"r{n}.txt").write_text("1"); g("add", "."); g("commit", "-qm", f"r{n}")
         g("checkout", "-q", "main")
@@ -516,22 +516,22 @@ def auto_epreuve() -> None:
         reel = racine / "reel"; reel.mkdir()
         (reel / "LATEST.md").write_text(
             "## 📍 Myéline — la soirée du 15/09, en autonomie\n\n"
-            "**[myeline-soiree-20260915.md](x.md)** — **neuf PR\n"
+            "**[myeline-soiree-20260101.md](x.md)** — **neuf PR\n"
             "ouvertes**, et un ordre de fusion qui n'est pas libre.\n\n"
             "```\n"
-            "brain#56    MY" "-117 — la route de fermeture ecrit ce qu une fermeture porte\n"
-            "brain#57    l audit des 23 ouvertes, remesurees\n"
-            "brain#58    la fiche projet — 4 liens morts, 3 etapes soldees   (empilee sur #57)\n"
+            "brain#3    MY" "-117 — la route de fermeture ecrit ce qu une fermeture porte\n"
+            "brain#4    l audit des 23 ouvertes, remesurees\n"
+            "brain#5    la fiche projet — 4 liens morts, 3 etapes soldees   (empilee sur #4)\n"
             "```\n\n"
-            "⚠️ `brain#56` **AVANT** `myeline#2` (sinon le doctor rougit en permanence), et\n"
-            "`#57` avant `#58`. La première contrainte a été éprouvée dans les deux sens.\n\n"
-            "⚠️ **`brain#56` n'active rien** : la bascule de `cmd_close` vient après son merge\n"
+            "⚠️ `brain#3` **AVANT** `myeline#2` (sinon le doctor rougit en permanence), et\n"
+            "`#4` avant `#5`. La première contrainte a été éprouvée dans les deux sens.\n\n"
+            "⚠️ **`brain#3` n'active rien** : la bascule de `cmd_close` vient après son merge\n"
             "**et** un redémarrage du service.\n", encoding="utf-8")
         # `depot` tient lieu de dépôt `brain` : `resoudre('brain', …)` rend son
-        # premier argument, qui est ici le faux dépôt portant #56, #57 et #58.
+        # premier argument, qui est ici le faux dépôt portant #3, #4 et #5.
         rr, _ = examiner(depot, racine, [reel / "LATEST.md"])
         verifie("témoin du défaut réel : le bloc du 17/09 rougit",
-                sorted({x[1] for x in rr}), ["brain#56", "brain#57", "brain#58"])
+                sorted({x[1] for x in rr}), ["brain#3", "brain#4", "brain#5"])
 
         # 🔴 Le témoin négatif de l'asymétrie : si un jour quelqu'un « simplifie »
         # `fusionnees` en rendant un ensemble vide au lieu de None, un dépôt

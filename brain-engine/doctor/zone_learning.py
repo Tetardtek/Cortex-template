@@ -43,8 +43,7 @@ from pathlib import Path
 STATUTS = ("seed", "exploring", "active", "pause", "close")
 DEBUT, FIN = "<!-- genere:tracks -->", "<!-- /genere:tracks -->"
 URL = re.compile(r"^https?://")
-# Un constat système : vrai sur UNE machine, faux lu sur l'autre — le 26/09,
-# `/etc/sddm.conf.d` cherché deux fois sur le fixe ; il vivait sur le laptop.
+# Un constat système : vrai sur UNE machine, faux lu sur l'autre.
 CONSTAT_SYSTEME = re.compile(r"(?<![\w.])(/etc/|/usr/|/var/|/boot/|/proc/|/sys/|~/\.config/|"
                              r"systemctl\b|journalctl\b|\bufw\b|\bpacman -|\byay -|\.service\b|"
                              r"\bmkinitcpio\b|\bfstab\b)")
@@ -196,13 +195,13 @@ def auto_epreuve() -> list[str]:
         "un dossier de track sans fiche": ({"t": sain, "autre": autre}, None, ("orpheline",)),
         "un type faux": ({"t": sain.replace("learning-track", "learning-module"), "autre": autre}, None, ()),
     }
-    # L'incident d'origine, copié tel quel : un constat du laptop, lu sur le fixe.
+    # Un constat d'une machine, lu sur une autre.
     incident = ("---\nname: m07\ntype: learning-module\n---\n\n"
-                "SDDM est en autologin dans `/etc/sddm.conf.d/` ; la règle `ufw` IGMP laisse passer le mDNS.\n")
+                "Le service lit `/etc/un-service.conf.d/` ; la règle `ufw` laisse passer le port 8080.\n")
     rates = []
     with tempfile.TemporaryDirectory(prefix="zone-learning-") as tmp:
         if not juger(brain_jetable(Path(tmp), {"t": sain, "autre": autre}, modules={"t/m07.md": incident})):
-            rates.append("non vu : un constat système qui ne dit pas sa machine (l'incident d'origine)")
+            rates.append("non vu : un constat système qui ne dit pas sa machine (sans sa machine)")
     with tempfile.TemporaryDirectory(prefix="zone-learning-") as tmp:
         b = brain_jetable(Path(tmp), {"t": sain, "autre": autre}, modules={
             "t/m07.md": incident.replace("type: learning-module", "type: learning-module\nmesure_sur: laptop"),

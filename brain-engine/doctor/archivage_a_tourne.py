@@ -17,7 +17,7 @@ ce que l'archivage aurait dû laisser : **plus aucune ligne en table vivante
 au-delà de sa limite, plus une semaine de marge** (le passage est hebdomadaire).
 
     claims     fermés, ouverts il y a plus de 30 + 7 jours
-    sessions   datées de plus de 30 + 7 jours
+    sessions   datées de plus de 30 + 7 jours, et leur claim aussi (elles partent avec lui)
     signals    relus (delivered), émis il y a plus de 7 + 7 jours
     handoffs   consommés il y a plus de 7 + 7 jours
 
@@ -46,9 +46,18 @@ from pathlib import Path
 MARGE_JOURS = 7
 
 # (table, colonne de temps, condition d'archivabilité, limite en jours)
+# Une condition peut citer la limite (`%s`) : elle reçoit la même que la colonne.
+#
+# 🔴 Une session part AVEC son claim, jamais avant (`brain-conciergerie.sh`,
+# `cond_sessions`) : son claim doit être fermé et ouvert au-delà de la limite.
+# Le 25/10 : `1 = 1` comptait en retard deux sessions du 18/09 dont le claim
+# avait été ouvert à 15:28 et 17:27 ce jour-là. `date` ne garde que le jour, et
+# le contrôle les a vues à minuit, quatre heures avant le passage qui les
+# archivait comme prévu.
 REGLES = (
     ("claims",   "opened_at",   "status = 'closed'",   30),
-    ("sessions", "date",        "1 = 1",               30),
+    ("sessions", "date",        "sess_id NOT IN (SELECT sess_id FROM claims WHERE "
+                                "NOT (status = 'closed' AND opened_at < %s))", 30),
     ("signals",  "created_at",  "state = 'delivered'",  7),
     ("handoffs", "consumed_at", "status = 'consumed'",  7),
 )
@@ -63,9 +72,10 @@ def en_retard(db, maintenant: datetime) -> list[tuple[str, int, str | None]]:
     """(table, lignes en retard, la plus ancienne) pour chaque table en retard."""
     retards = []
     for table, temps, condition, jours in REGLES:
+        borne = limite(jours, maintenant)
         ligne = db.query_one(
             f"SELECT COUNT(*) AS n, MIN({temps}) AS plus_ancienne FROM {table} "
-            f"WHERE {condition} AND {temps} < %s", (limite(jours, maintenant),))
+            f"WHERE {condition} AND {temps} < %s", (borne,) * (condition.count("%s") + 1))
         n = int((ligne or {}).get("n") or 0)
         if n:
             retards.append((table, n, str(ligne.get("plus_ancienne"))))
@@ -101,6 +111,36 @@ def auto_epreuve() -> None:
             limite(30, dimanche), "2026-08-21 03:00:02")
     verifie("celle des signaux : 14 jours avant",
             limite(7, dimanche), "2026-09-13 03:00:02")
+
+    # 🔴 Le 25/10 à 03:30 UTC : deux sessions du 18/09, leur claim ouvert le
+    # même jour à 17:27 — pas encore archivables (la conciergerie les garde
+    # avec leur claim). Une du 17/09, claim du 17/09 : en retard. Une sans
+    # claim : en retard aussi, rien ne la retient.
+    import sqlite3
+
+    class Base:
+        def __init__(self):
+            self.c = sqlite3.connect(":memory:")
+            self.c.row_factory = sqlite3.Row
+            for t in ("claims (sess_id, status, opened_at)", "sessions (sess_id, date)",
+                      "signals (state, created_at)", "handoffs (status, consumed_at)"):
+                self.c.execute(f"CREATE TABLE {t}")
+
+        def query_one(self, sql, params=()):
+            r = self.c.execute(sql.replace("%s", "?"), params).fetchone()
+            return dict(r) if r else None
+
+    b = Base()
+    b.c.executemany("INSERT INTO claims VALUES (?, ?, ?)", [
+        ("s18", "closed", "2026-09-18 17:27:07"), ("s17", "closed", "2026-09-17 17:27:07")])
+    b.c.executemany("INSERT INTO sessions VALUES (?, ?)", [
+        ("s18", "2026-09-18"), ("s17", "2026-09-17")])
+    nuit = datetime(2026, 10, 25, 3, 30, tzinfo=timezone.utc)
+    verifie("une session part avec son claim : celle du 18/09 (claim 17:27) attend",
+            en_retard(b, nuit), [("claims", 1, "2026-09-17 17:27:07"), ("sessions", 1, "2026-09-17")])
+    b.c.execute("INSERT INTO sessions VALUES ('orpheline', '2026-09-18')")
+    verifie("… une session sans claim, elle, est en retard",
+            [r[1] for r in en_retard(b, nuit) if r[0] == "sessions"], [2])
 
 
 def main() -> int:

@@ -245,7 +245,7 @@ Pour respecter le triplet + Convention 4 en pratique :
 
 | Date | Changement |
 |------|------------|
-| 2026-04-24 | Création — synthèse triplet doctrines BRAIN-065/066/067 émergées en session pilote `sess-20260424-1438-pilote-drift-memoire` |
+| 2026-04-24 | Création — synthèse triplet doctrines BRAIN-065/066/067 émergées en session pilote |
 | 2026-04-24 | Convention 4 ajoutée — non-intrusive design (principe transverse) migré depuis CCM `project_brain_non_intrusive_design`. 3 profils utilisateurs (feignant/challenger/pressé) tous accommodés par "propose, ne décide pas". Cohérent avec Conventions 2 et 3. |
 | 2026-09-28 | Convention 5 — un agent absent se dit, il ne se simule pas. Un fork recevait des agents qui déléguaient en silence à des agents privés. |
 | 2026-10-05 | Convention 6 — `zone_access` défini : trois zones, leurs chemins dans `NIVEAUX.yml`, `personal` exclusive, tenu par la PR du worker. |

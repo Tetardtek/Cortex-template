@@ -11,16 +11,19 @@
 # (`backlog/<projet>/`) : un défaut ailleurs ne bloque pas un travail qui n'y touche pas.
 #
 # Les outils vivent dans Myéline, trouvée par le `chemin:` que `satellites.yml` lui déclare.
-# Sans elle (un fork, une machine qui ne l'a pas), le hook se tait. Depuis un worktree de
-# `workspace` aussi : les outils lisent le dossier du brain, ils jugeraient un autre arbre.
-# `--no-verify` passe outre ; le doctor rattrape.
+# Sans elle (un fork, une machine qui ne l'a pas), le hook se tait. `--no-verify` passe
+# outre ; le doctor rattrape.
+#
+# Depuis un worktree de `workspace`, il se taisait aussi : les outils lisent le dossier du
+# brain, ils auraient jugé la copie principale. Or les sessions commitent presque toujours
+# depuis un worktree — le 29/10, une fiche est entrée sur `main` sans sa ligne d'index. Il juge
+# désormais l'arbre commité : un brain de liens, dont `workspace` est ce worktree.
 
 hook="${1:-}"
 [[ "$hook" == "pre-commit" ]] || exit 0
 
 SAT_WT="$(git rev-parse --show-toplevel)"
 SAT_MAIN="$(cd "$SAT_WT" && cd "$(git rev-parse --git-common-dir)/.." && pwd)"
-[[ "$SAT_WT" != "$SAT_MAIN" ]] && exit 0
 
 BRAIN_MAIN="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 source "$BRAIN_MAIN/scripts/lib/python.sh" 2>/dev/null || true
@@ -44,12 +47,22 @@ OUTILS="${MYELINE:+$MYELINE/tools}"
 [[ -n "$OUTILS" && -f "$OUTILS/cloture_backlog.py" && -f "$OUTILS/index_backlog.py" ]] || exit 0
 
 journal="$(mktemp)"
-trap 'rm -f "$journal"' EXIT
+juge="$BRAIN_MAIN"
+if [[ "$SAT_WT" != "$SAT_MAIN" ]]; then
+    # Un worktree : le brain tel quel (ses projets, ses satellites), sauf `workspace`, qui est
+    # l'arbre commité. Des liens seulement, effacés à la sortie.
+    juge="$(mktemp -d)"
+    for e in "$BRAIN_MAIN"/* "$BRAIN_MAIN"/.[!.]*; do
+        [[ -e "$e" && "$(basename "$e")" != workspace ]] && ln -s "$e" "$juge/"
+    done
+    ln -s "$SAT_WT" "$juge/workspace"
+fi
+trap 'rm -f "$journal"; [[ "$juge" != "$BRAIN_MAIN" ]] && rm -rf "$juge"' EXIT
 rouges=()
 for projet in $projets; do
-    python3 "$OUTILS/cloture_backlog.py" --brain "$BRAIN_MAIN" --projet "$projet" >> "$journal" 2>&1 \
+    python3 "$OUTILS/cloture_backlog.py" --brain "$juge" --projet "$projet" >> "$journal" 2>&1 \
         || rouges+=("$projet : cloture_backlog rougit — une fiche close sans son rapport ?")
-    python3 "$OUTILS/index_backlog.py" --brain "$BRAIN_MAIN" --projet "$projet" --check >> "$journal" 2>&1 \
+    python3 "$OUTILS/index_backlog.py" --brain "$juge" --projet "$projet" --check >> "$journal" 2>&1 \
         || rouges+=("$projet : index_backlog --check rougit — l'index ne dit plus ce que les fiches disent ?")
 done
 (( ${#rouges[@]} )) || exit 0

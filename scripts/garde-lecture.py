@@ -64,15 +64,24 @@ jusqu'à 8 niveaux d'imbrication, au-delà : refusé.
     l'argument de `-f` (grep), de `-F` (commit)  un fichier : un chemin
     le message de `git commit`/`git tag` (`-m`)  passe
     le corps d'un heredoc que `cat >`/`>>`/`tee` passe
-      écrit dans un fichier hors du personnel
+      écrit dans un fichier hors du personnel,
+      le message de `git commit -F -`, l'entrée
+      d'un `ssh hôte 'cat > fichier'`
+    la commande d'un `ssh hôte <commande>`       jugée comme une commande, depuis le home
+                                                 (le laptop a son brain au même endroit)
+    les motifs d'un `case` (`a|b)`, `*)`)        passent — bash ne les développe pas
     s'il NOMME le personnel : `$VAR`, `${…}`,   refusé : « je ne peux pas trancher : … »
-      `$(…)`, backticks (refusés avant même
+      `$(…)`, backticks (refusés avant même      — pour un heredoc, le mot et sa ligne
       d'être jugés comme commande), `eval`,
       le code de `python -c`/`bash -c`/`node -e`
       /`perl -e`…, un heredoc ou un `<<<` donné
       à un autre programme (ou que `cat` passe à
       un tube), un chemin relatif après un `cd`
-      inconnu (`cd -`, `cd $X`)
+      inconnu (`cd -`, `cd $X`) — dans le code
+      d'un heredoc donné à python ou node (liste
+      fermée : `timeout bash` reste strict), seul
+      un chemin écrit compte (`vie/…`, `'vie'`) : le
+      mot nu est de la prose (`nomme_dans_du_code`)
     une commande qui ne se découpe pas (quote    refusée, en le disant
       ouverte)
 
@@ -203,6 +212,40 @@ def nomme(texte: str, prefs) -> str | None:
         suite = '' if x.endswith('*') else r'(?=/|[\s\'"]|$)'
         if m := re.search(r'(?:^|(?<=[\s\'"=:/(]))' + base + suite, texte):
             return m.group(0)
+    return None
+
+
+# Le code d'un heredoc donné à un interpréteur (python, node) : un préfixe n'y nomme le personnel que s'il y est
+# écrit COMME UN CHEMIN — suivi de `/` (`vie/x.md`), ou chaîne entière (`'vie'`, `"vie"`, `'…/vie'`). Le mot nu
+# entre deux espaces est de la prose : « points de vie » dans le code d'un jeu faisait refuser tout heredoc qui
+# éditait ce code — un worker arrêté pour rien. Un shell, lui, lit un mot nu comme un chemin : son heredoc garde
+# la règle de `nomme`.
+#
+# La liste est FERMÉE : seuls ces interpréteurs ont droit à la règle souple, tout autre programme garde `nomme`.
+# L'inverse (« tout ce qui n'est pas un shell ») ouvrait un trou : `timeout 5 bash <<EOF`, `doas bash <<EOF`,
+# `ssh x <<EOF` donnent leur heredoc à un shell sans que le programme nommé en soit un (mesuré le 25/10).
+# Limite connue : une commande shell écrite en prose dans le code (`os.system('cat vie')`) passe — le garde
+# protège des lectures par mégarde, il ne relit pas les appels d'un programme.
+INTERPRETEURS = {'python', 'node'}                 # python3, python3.12 → python
+
+
+def interprete_du_code(prog: str) -> bool:
+    """Un programme dont le heredoc est du code qu'un shell ne lit pas."""
+    return re.sub(r'[0-9.]+$', '', prog) in INTERPRETEURS
+
+
+def nomme_dans_du_code(texte: str, prefs) -> str | None:
+    """Un code (corps de heredoc donné à un programme) qui écrit un chemin personnel."""
+    for x in prefs:
+        base = re.escape(x.rstrip('*').rstrip('/'))
+        if x.endswith('*'):                         # un préfixe de nom (`capital*`) : la règle de `nomme`
+            motifs = [r'(?:^|(?<=[\s\'"=:/(]))' + base]
+        else:
+            motifs = [r'(?:^|(?<=[\s\'"=:/(]))' + base + r'(?=/)',    # vie/…
+                      r'(?<=[\'"/])' + base + r'(?=[\'"])']             # 'vie', "…/vie"
+        for motif in motifs:
+            if m := re.search(motif, texte):
+                return m.group(0)
     return None
 
 
@@ -587,6 +630,8 @@ def _roles(prog: str, sous: str, args: list[Jeton], debut: int) -> dict:
         vues, _, pris = _options(args, debut, *GIT_MESSAGE[sous])
         for i, (opt, valeur) in vues.items():
             roles[i] = 'message' if opt in ('m', 'message') else ('chemin', valeur)
+    elif prog == 'ssh':
+        roles.update({i: 'distant' for i in _commande_distante(args, debut)})
     elif prog == 'eval':
         roles.update({i: 'code' for i in range(debut, len(args))})
     elif base in CODE:
@@ -600,6 +645,55 @@ def _roles(prog: str, sous: str, args: list[Jeton], debut: int) -> dict:
             if not v.startswith('-'):
                 break                               # le script : ses arguments sont à lui
     return roles
+
+
+SSH_ARGS = 'BbcDEeFIiJLlmOopQRSWw'     # les options de ssh qui prennent un argument
+
+
+def _commande_distante(args: list[Jeton], debut: int) -> list[int]:
+    """Les indices des mots de la commande distante d'un `ssh` : tout ce qui suit l'hôte (ssh
+    s'arrête aux options au premier mot qui n'en est pas une). Vide : une session interactive,
+    ou un heredoc donné au shell distant."""
+    i = debut
+    while i < len(args):
+        v = args[i].val
+        if v == '--':
+            i += 1
+            break
+        if not v.startswith('-') or v == '-':
+            break
+        if v[-1] in SSH_ARGS and not any(c in SSH_ARGS for c in v[1:-1]):
+            i += 1                                  # `-p 22`, `-o X` : l'argument suit
+        i += 1
+    return list(range(i + 1, len(args)))           # i : l'hôte
+
+
+def _ecrit_son_entree(commande: str) -> bool:
+    """La commande est-elle UNE commande `cat`/`tee` qui écrit son entrée dans un fichier, sans
+    tube — un heredoc qu'on lui donne est alors une donnée écrite ailleurs, pas du code."""
+    try:
+        jetons = decouper(commande)
+    except ValueError:
+        return False
+    mots = [j for j in jetons if not j.op]
+    ops = [j.val for j in jetons if j.op]
+    if not mots or os.path.basename(mots[0].val) not in ('cat', 'tee') or any(o not in ECRITURES for o in ops):
+        return False
+    return bool(ops) or (mots[0].val.endswith('tee') and len(mots) > 1)
+
+
+def _contexte(texte: str, mot: str) -> str:
+    """Le mot dans sa ligne, une trentaine de caractères autour — ce qu'un refus cite pour qu'on
+    sache QUEL mot l'a déclenché."""
+    i = texte.find(mot)
+    if i < 0:
+        return f'« {mot} »'
+    debut = max(texte.rfind('\n', 0, i) + 1, i - 30)
+    fin = texte.find('\n', i)
+    fin = min(len(texte) if fin < 0 else fin, i + len(mot) + 30)
+    extrait = texte[debut:fin].strip()
+    return f'le mot « {mot} » dans « {"…" if debut > 0 and texte[debut - 1] != chr(10) else ""}' \
+           f'{extrait}{"…" if fin < len(texte) and texte[fin] != chr(10) else ""} »'
 
 
 def _candidats(valeur: str):
@@ -643,8 +737,22 @@ def _mot_chemin(m: Jeton, valeur: str, cwds: set, brain: Path, prefs) -> str | N
             if prefixe and forme.startswith(prefixe):
                 forme = forme[len(prefixe):]
             if trouve := _chemin(forme, {cwd}, brain, prefs):
-                return trouve
+                return trouve if trouve.startswith(INDECIS) else _d_ou(trouve, m.val, forme, cwd, cwds)
     return None
+
+
+def _d_ou(trouve: str, mot: str, forme: str, cwd: Path | None, cwds: set) -> str:
+    """Un refus qui dit d'où il vient : le mot, sa forme développée, le dossier d'où il part. Le
+    26/10, `…; grep -c x *` refusé par « (brain-secrets) » seul : le worker ne pouvait pas savoir
+    que c'était le `*`, développé depuis la racine du brain, où un `cd` raté l'aurait laissé."""
+    dit = f'« {mot} »' if forme == mot else f'« {mot} », développé en « {forme} »'
+    if cwd is not None and not forme.startswith(('/', '~')):
+        ici = str(cwd).replace(str(Path.home()), '~', 1)
+        dit += f', depuis {ici}'
+        if len(cwds) > 1:
+            dit += (' — un `cd` avant lui peut échouer et le laisser là'
+                    ' (enchaîner par `&&`, ou `cd … || exit`)')
+    return f'{trouve} : {dit}'
 
 
 def _substitutions(m: Jeton, cwds: set, brain: Path, prefs, profondeur: int) -> str | None:
@@ -680,10 +788,15 @@ def _juger_commande(mots, redirs, heredocs, cwds, suivant, brain, prefs, profond
             j += 1
         sous, debut = (mots[j].val if j < len(mots) else ''), j + 1
     roles = _roles(prog, sous, mots, debut) if prog else {}
+    # `ssh hôte <commande>` : la commande tourne là-bas, dans un shell, depuis le home — elle se juge comme une
+    # commande, pas comme des chemins d'ici. Le laptop porte un brain au même endroit : ce qui y mène reste refusé.
+    distante = ' '.join(m.val for k, m in enumerate(mots) if roles.get(k) == 'distant')
+    if distante and (trouve := juger_bash(distante, Path.home(), brain, prefs, profondeur + 1)):
+        return f'{trouve} (commande donnée à ssh)'
     for k, m in enumerate(mots):
         role = roles.get(k)
         valeur = role[1] if isinstance(role, tuple) else m.val
-        inerte = role in ('motif', 'message')       # ils ne mènent nulle part
+        inerte = role in ('motif', 'message', 'distant')    # ils ne mènent nulle part ici
         nommant = nomme(m.val, prefs) or nomme(valeur, prefs)
         if not inerte and (role == 'code' or m.indecis) and nommant:   # le garde ne les résout pas
             quoi = f'du code ({prog})' if role == 'code' else 'une expansion'
@@ -709,16 +822,28 @@ def _juger_commande(mots, redirs, heredocs, cwds, suivant, brain, prefs, profond
             cibles.append(m)
     if prog == 'tee':
         cibles += [m for m in mots[debut:] if not m.val.startswith('-')]
+    # Ce que le heredoc devient, quand ce n'est pas du code : le message de `git commit -F -` (relu par personne),
+    # l'entrée d'un `ssh hôte 'cat > fichier'` (écrite là-bas dans un fichier, déjà jugé). Le 25 et le 26/10,
+    # « vol de vie » dans l'un et l'autre arrêtait des workers mon-jeu.
+    message_stdin = prog == 'git' and sous in GIT_MESSAGE and any(
+        opt in ('F', 'file') and valeur == '-'
+        for opt, valeur in _options(mots, debut, *GIT_MESSAGE[sous])[0].values())
+    donnee_distante = prog == 'ssh' and distante and _ecrit_son_entree(distante) and suivant not in ('|', '|&')
     for h in heredocs:
         if trouve := _substitutions(h, cwds_cmd, brain, prefs, profondeur):   # `<<< "$(…)"`
             return trouve
-        if not nomme(h.corps or '', prefs):
+        if message_stdin or donnee_distante:
+            continue
+        # le code d'un interpréteur de la liste : seul un chemin écrit compte ; tout autre programme (un shell,
+        # `cat`/`tee` qui le passent peut-être à un shell, `timeout bash`…) : tout mot qui nomme
+        juge = nomme_dans_du_code if interprete_du_code(prog) else nomme
+        if not (mot := juge(h.corps or '', prefs)):
             continue
         ecrit_ailleurs = prog in ('cat', 'tee') and cibles and suivant not in ('|', '|&')
         if not ecrit_ailleurs:
             donne = (f'que « {prog} » passe à un tube' if prog in ('cat', 'tee') and suivant in ('|', '|&')
                      else f'donné à « {prog or "?"} »')
-            return f'{INDECIS} : un heredoc {donne} qui nomme le personnel'
+            return f'{INDECIS} : un heredoc {donne} qui nomme le personnel — {_contexte(h.corps or "", mot)}'
     return None
 
 
@@ -776,10 +901,32 @@ def juger_bash(commande: str, cwd: Path | None, brain: Path, prefs, profondeur: 
     pile: list = []
     mots, redirs, heredocs = [], [], []
     precedent = None
+    # Les motifs d'un `case` (`a|b)`, `*)`) ne sont pas des chemins : bash les compare au mot, il ne les
+    # développe pas. Jugé comme un glob depuis la racine du brain, `*)` y trouvait brain-secrets/ — un worker
+    # arrêté le 26/10 sur `case $n in zones|fonts) ;; *) …`. `en_motif` : on lit des motifs, après `in` ou `;;`
+    # (hors d'un case, `;;` est une erreur de bash), jusqu'à `)` ou `esac`. Un `$(…)` dans un motif tourne : il
+    # se juge.
+    en_motif = False
     jetons.append(Jeton(True, '\n'))
     k = 0
     while k < len(jetons):
         j = jetons[k]
+        if en_motif:
+            if j.op and j.val == ')':
+                en_motif = False
+            elif not j.op and j.val == 'esac':
+                en_motif = False
+            elif not j.op and (trouve := _substitutions(j, cwds, brain, prefs, profondeur)):
+                return trouve
+            k += 1
+            continue
+        if not j.op and j.val == 'in' and len(mots) >= 2 and mots[-2].val == 'case' \
+                and all(m.val in MOTS_CLES for m in mots[:-2]):
+            if trouve := _substitutions(mots[-1], cwds, brain, prefs, profondeur):   # `case $(…) in`
+                return trouve
+            mots, en_motif = [], True
+            k += 1
+            continue
         if not j.op:
             mots.append(j)
         elif j.val in REDIRECTIONS or j.val == '<<<':
@@ -818,6 +965,8 @@ def juger_bash(commande: str, cwd: Path | None, brain: Path, prefs, profondeur: 
                         cwds = cwds | nouveaux
             if suivant in (';', ';;', '\n', '||', '&') and repli:
                 cwds, repli = cwds | repli, None
+            if suivant == ';;':
+                en_motif = True                             # le motif suivant, ou `esac`
             if suivant == '(':
                 pile.append((cwds, repli))
             elif suivant == ')' and pile:

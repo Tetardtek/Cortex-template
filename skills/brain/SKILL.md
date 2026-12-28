@@ -19,8 +19,8 @@ description: >
 
 # Le brain — mode d'emploi pour l'agent
 
-Kernel v3.6.8 — 58 agents, 6 types de session,
-23 routes d'API, 10 outils MCP.
+Kernel v3.8.2 — 58 agents, 6 types de session,
+110 routes d'API, 10 outils MCP.
 
 Un brain est une mémoire externe pour les sessions Claude Code : des agents
 qui persistent, des types de session qui chargent ce qu'ils déclarent, et une

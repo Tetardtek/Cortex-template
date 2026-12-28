@@ -55,6 +55,7 @@ contrôle entier s'abstient — un vert qui n'a rien mesuré est pire qu'un roug
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import subprocess
 import sys
@@ -229,6 +230,8 @@ def main() -> int:
     mode.add_argument("--check", action="store_true", help=argparse.SUPPRESS)
     mode.add_argument("--pull", dest="pull", action="store_true", help=argparse.SUPPRESS)
     p.add_argument("--discret", dest="quiet", action="store_true", help="ne dire que ce qui ne va pas")
+    p.add_argument("--json", action="store_true",
+                   help="l'état en JSON (une ligne par dépôt) — pour le moteur et l'interface")
     p.add_argument("--quiet", dest="quiet", action="store_true", help=argparse.SUPPRESS)
     a = p.parse_args()
     brain = a.brain.resolve()
@@ -323,6 +326,9 @@ def main() -> int:
     for chemin in inconnus:
         lignes.append((chemin, "non déclaré", "ni dans satellites.yml, ni tu par le .gitignore"))
 
+    if a.json:
+        print(json.dumps([{"nom": c, "etat": e, "detail": d} for c, e, d in lignes], ensure_ascii=False))
+        return 0
     signes = {"à jour": "✅", "local": "✅", "injoignable": "⏭️"}
     injoignables = sum(e == "injoignable" for _, e, _ in lignes)
     interroges = [l for l in lignes if l[1] not in ("absent", "non déclaré")]

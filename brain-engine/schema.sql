@@ -14,7 +14,7 @@
 PRAGMA journal_mode=WAL;  -- lectures concurrentes sûres (multi-sessions)
 PRAGMA foreign_keys=ON;
 
--- ── 19 tables ─────────────────────────────────────────────────────
+-- ── 38 tables ─────────────────────────────────────────────────────
 
 CREATE TABLE IF NOT EXISTS agents (
     id TEXT NOT NULL,
@@ -50,6 +50,14 @@ CREATE TABLE IF NOT EXISTS chantiers (
     PRIMARY KEY (id)
 );
 
+CREATE TABLE IF NOT EXISTS claim_fermetures (
+    sess_id TEXT NOT NULL,
+    par TEXT,
+    geste char(32) NOT NULL,
+    quand TEXT NOT NULL,
+    PRIMARY KEY (sess_id)
+);
+
 CREATE TABLE IF NOT EXISTS claims (
     sess_id TEXT NOT NULL,
     type TEXT NOT NULL,
@@ -83,6 +91,7 @@ CREATE TABLE IF NOT EXISTS claims (
     tags TEXT,
     deliverables TEXT,
     agent_session TEXT,
+    client TEXT,
     PRIMARY KEY (sess_id)
 );
 
@@ -120,6 +129,7 @@ CREATE TABLE IF NOT EXISTS claims_archive (
     deliverables TEXT,
     agent_session TEXT,
     archived_at TEXT NOT NULL,
+    client TEXT,
     PRIMARY KEY (sess_id)
 );
 
@@ -139,6 +149,27 @@ CREATE TABLE IF NOT EXISTS decisions (
     updated_at TEXT NOT NULL,
     project TEXT NOT NULL,
     PRIMARY KEY (id)
+);
+
+CREATE TABLE IF NOT EXISTS demandes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    commande TEXT NOT NULL,
+    dossier TEXT NOT NULL,
+    pourquoi TEXT NOT NULL,
+    par TEXT NOT NULL,
+    etat TEXT NOT NULL DEFAULT 'ouverte' CHECK (etat IS NULL OR etat IN ('ouverte','lancee','reussie','echouee','refusee','retiree')),
+    surveiller INTEGER NOT NULL DEFAULT '0',
+    code INTEGER,
+    sortie TEXT,
+    lancee_par TEXT,
+    decidee_par TEXT,
+    mot TEXT,
+    creee_le TEXT NOT NULL,
+    lancee_le TEXT,
+    finie_le TEXT,
+    pr TEXT,
+    fiche TEXT,
+    detail TEXT
 );
 
 CREATE TABLE IF NOT EXISTS embedding_hits (
@@ -167,6 +198,88 @@ CREATE TABLE IF NOT EXISTS embeddings (
     z REAL,
     content_hash char(64),
     PRIMARY KEY (chunk_id)
+);
+
+CREATE TABLE IF NOT EXISTS epingles (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    fiche TEXT NOT NULL,
+    cible TEXT NOT NULL,
+    rang INTEGER NOT NULL DEFAULT '0',
+    par TEXT,
+    quand TEXT NOT NULL,
+    UNIQUE (fiche,cible)
+);
+
+CREATE TABLE IF NOT EXISTS file_activites (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    entree_id INTEGER NOT NULL,
+    texte TEXT NOT NULL,
+    par TEXT NOT NULL,
+    quand TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS file_entrees (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    titre TEXT NOT NULL,
+    chantier TEXT NOT NULL,
+    fiche TEXT,
+    lien TEXT,
+    machine TEXT,
+    rang INTEGER NOT NULL DEFAULT '0',
+    lourde INTEGER NOT NULL DEFAULT '0',
+    etat TEXT NOT NULL DEFAULT 'a_venir' CHECK (etat IS NULL OR etat IN ('a_venir','prise','garee','faite','retiree')),
+    prise_par TEXT,
+    creee_par TEXT NOT NULL,
+    creee_le TEXT NOT NULL,
+    prise_le TEXT,
+    close_le TEXT,
+    proposee_a TEXT,
+    proposee_le TEXT
+);
+
+CREATE TABLE IF NOT EXISTS file_executants (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    entree_id INTEGER NOT NULL,
+    claim TEXT NOT NULL,
+    depuis TEXT NOT NULL,
+    UNIQUE (entree_id,claim)
+);
+
+CREATE TABLE IF NOT EXISTS file_invitations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    entree_id INTEGER NOT NULL,
+    session TEXT NOT NULL,
+    tenant TEXT NOT NULL,
+    par TEXT NOT NULL,
+    mot TEXT,
+    quand TEXT NOT NULL,
+    claim TEXT,
+    accepte_le TEXT,
+    UNIQUE (entree_id,session)
+);
+
+CREATE TABLE IF NOT EXISTS file_propositions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    genre TEXT NOT NULL CHECK (genre IS NULL OR genre IN ('ordre','bascule','retrait','garer','reprendre')),
+    entree_id INTEGER,
+    machine TEXT,
+    ordre TEXT,
+    par TEXT NOT NULL,
+    etat TEXT NOT NULL DEFAULT 'ouverte' CHECK (etat IS NULL OR etat IN ('ouverte','acceptee','refusee')),
+    decidee_par TEXT,
+    creee_le TEXT NOT NULL,
+    decidee_le TEXT,
+    ordre_applique TEXT,
+    chantier TEXT
+);
+
+CREATE TABLE IF NOT EXISTS gardes (
+    machine TEXT NOT NULL,
+    chemin TEXT NOT NULL,
+    pourquoi TEXT NOT NULL,
+    par TEXT NOT NULL,
+    posee_le TEXT NOT NULL,
+    expire_le TEXT
 );
 
 CREATE TABLE IF NOT EXISTS handoffs (
@@ -261,6 +374,109 @@ CREATE TABLE IF NOT EXISTS projects (
     PRIMARY KEY (id)
 );
 
+CREATE TABLE IF NOT EXISTS questions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    formulaire INTEGER NOT NULL,
+    rang INTEGER NOT NULL,
+    fiche TEXT NOT NULL,
+    point TEXT,
+    entete TEXT NOT NULL,
+    question TEXT NOT NULL,
+    multiple INTEGER NOT NULL DEFAULT '0',
+    options TEXT NOT NULL,
+    contexte_code TEXT NOT NULL,
+    contexte_donnees TEXT NOT NULL,
+    contexte_tranche TEXT NOT NULL,
+    premisse_verifiee INTEGER NOT NULL DEFAULT '0',
+    image TEXT,
+    etat TEXT NOT NULL DEFAULT 'ouverte' CHECK (etat IS NULL OR etat IN ('ouverte','repondue','retiree')),
+    choix TEXT,
+    libre TEXT,
+    repondue_par TEXT,
+    repondue_le TEXT,
+    reportee_le TEXT,
+    retiree_le TEXT
+);
+
+CREATE TABLE IF NOT EXISTS questions_brouillons (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    par TEXT NOT NULL,
+    projet TEXT,
+    version INTEGER NOT NULL,
+    etat TEXT NOT NULL,
+    geste char(32) NOT NULL,
+    cree_le TEXT NOT NULL,
+    change_le TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS questions_brouillons_invitations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    brouillon INTEGER NOT NULL,
+    claim TEXT NOT NULL,
+    claim_actif TEXT,
+    par TEXT NOT NULL,
+    quand TEXT NOT NULL,
+    retiree_le TEXT,
+    UNIQUE (brouillon,claim_actif)
+);
+
+CREATE TABLE IF NOT EXISTS questions_brouillons_notes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    brouillon INTEGER NOT NULL,
+    version INTEGER NOT NULL,
+    claim TEXT NOT NULL,
+    invitation INTEGER NOT NULL,
+    genre TEXT NOT NULL,
+    texte TEXT,
+    quand TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS questions_brouillons_remplacements (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    note INTEGER NOT NULL,
+    brouillon INTEGER NOT NULL,
+    version INTEGER NOT NULL,
+    rang INTEGER NOT NULL,
+    contenu TEXT NOT NULL,
+    sort TEXT NOT NULL,
+    motif TEXT,
+    quand TEXT NOT NULL,
+    tranchee_le TEXT,
+    UNIQUE (note)
+);
+
+CREATE TABLE IF NOT EXISTS questions_brouillons_versions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    brouillon INTEGER NOT NULL,
+    version INTEGER NOT NULL,
+    contenu TEXT NOT NULL,
+    pese TEXT NOT NULL,
+    empreinte char(64) NOT NULL,
+    par TEXT NOT NULL,
+    quand TEXT NOT NULL,
+    UNIQUE (brouillon,version)
+);
+
+CREATE TABLE IF NOT EXISTS questions_formulaires (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    par TEXT NOT NULL,
+    projet TEXT,
+    creee_le TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS questions_poses (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    formulaire INTEGER NOT NULL,
+    brouillon INTEGER,
+    version INTEGER,
+    pese TEXT NOT NULL,
+    par TEXT NOT NULL,
+    quand TEXT NOT NULL,
+    relectures TEXT,
+    UNIQUE (brouillon),
+    UNIQUE (formulaire)
+);
+
 CREATE TABLE IF NOT EXISTS sessions (
     sess_id TEXT NOT NULL,
     date TEXT NOT NULL,
@@ -300,6 +516,25 @@ CREATE TABLE IF NOT EXISTS sessions_archive (
     PRIMARY KEY (sess_id)
 );
 
+CREATE TABLE IF NOT EXISTS signal_cles (
+    cle char(64) NOT NULL,
+    sig_id TEXT NOT NULL,
+    contenu char(64) NOT NULL,
+    geste char(32) NOT NULL,
+    quand TEXT NOT NULL,
+    PRIMARY KEY (cle)
+);
+
+CREATE TABLE IF NOT EXISTS signal_etats (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    sig_id TEXT NOT NULL,
+    etat TEXT NOT NULL CHECK (etat IS NULL OR etat IN ('vu','en_cours','traite')),
+    par TEXT NOT NULL,
+    lien TEXT,
+    quand TEXT NOT NULL,
+    UNIQUE (sig_id,etat,par)
+);
+
 CREATE TABLE IF NOT EXISTS signals (
     sig_id TEXT NOT NULL,
     from_sess TEXT,
@@ -327,9 +562,11 @@ CREATE TABLE IF NOT EXISTS signals_archive (
     PRIMARY KEY (sig_id)
 );
 
--- ── 0 index ─────────────────────────────────────────────
+-- ── 3 index ─────────────────────────────────────────────
 
-
+CREATE INDEX IF NOT EXISTS file_activites_entree_quand ON file_activites (entree_id,quand);
+CREATE INDEX IF NOT EXISTS questions_formulaire ON questions (formulaire);
+CREATE INDEX IF NOT EXISTS questions_brouillons_notes_brouillon_version ON questions_brouillons_notes (brouillon,version);
 
 -- ── Vues utilitaires ─────────────────────────────────────────────────────────
 

@@ -38,7 +38,7 @@ L0   le socle, identique pour tous les types : KERNEL.md, PATHS.md,
      brain-compose.local.yml
 L1   ce que CE type charge toujours — dont les agents du tableau ci-dessus
 L2   ce qui dépend du scope : projets/<projet>.md s'il existe
-     (learning/<piste>.md en session learning)
+     (learning/<piste>/README.md en session learning)
 L3   tout le reste, à la demande : « charge l'agent testing »
 ```
 

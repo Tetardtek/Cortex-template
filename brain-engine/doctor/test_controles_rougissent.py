@@ -62,6 +62,9 @@ Garanties :
     daemon / base         brain-watch-local survit à une base injoignable
     rattachement / corpus un appel depuis un venv ne rattache pas ; une source de
                           hook versionnée rattache
+    rattachement / verbe  un script que lance l'aiguillage de `brain`, ou que déclare
+                          `instance/commandes.yml`, est un verbe — pas un orphelin ;
+                          une déclaration illisible ne blanchit rien
     hooks / worktree      l'installateur écrit les quatre ; en worktree, ni base ni
                           synchro ; la fusion synchronise ; un hook manquant ⇒ rouge
     lecteur / source      backlog retiré ⇒ clôture ET issues rougissent ; une fiche
@@ -149,6 +152,7 @@ import subprocess
 import sys
 import importlib.util
 import os
+import re
 import tempfile
 from pathlib import Path
 
@@ -968,12 +972,29 @@ def cmd_close_stale():
             garantie("chiffres / faux",
                      joue("chiffres_de_la_doc.py", base, "--sans-programme"), 1)
 
+            # Le correcteur : le même chiffre faux, remis juste par
+            # `--ecrire` — puis le contrôle seul repasse au vert, sans que
+            # personne ait édité la ligne.
+            garantie("chiffres / --ecrire remet juste",
+                     joue("chiffres_de_la_doc.py", base, "--sans-programme", "--ecrire"), 0)
+            garantie("chiffres / … le doc porte la mesure",
+                     0 if doc.read_text(encoding="utf-8")
+                     == f"{reel} lignes<!-- mesure: core.lignes_test -->\n" else 1, 0)
+            garantie("chiffres / … le contrôle repasse vert",
+                     joue("chiffres_de_la_doc.py", base, "--sans-programme"), 0)
+
             doc.write_text("12 choses<!-- mesure: core.inventee -->\n", encoding="utf-8")
             garantie("chiffres / mesure inconnue",
                      joue("chiffres_de_la_doc.py", base, "--sans-programme"), 1)
+            # Ce qui demande un choix reste rouge, et le doc n'est pas touché.
+            garantie("chiffres / --ecrire, mesure inconnue",
+                     joue("chiffres_de_la_doc.py", base, "--sans-programme", "--ecrire"), 1)
+            garantie("chiffres / … le doc est intact",
+                     0 if doc.read_text(encoding="utf-8")
+                     == "12 choses<!-- mesure: core.inventee -->\n" else 1, 0)
 
             # Un depot que git ne sait pas lire : un ECHEC, pas une abstention.
-            # Relu en PR (myeline#31) : la premiere version rendait `SKIP`.
+            # Relu en PR : la premiere version rendait `SKIP`.
             # ⚠️ HORS de tout depot : un sous-dossier de `base` heriterait du git
             # parent, et le temoin ne prouverait rien — c'est ce que la premiere
             # version de ce test faisait.
@@ -1117,7 +1138,7 @@ def cmd_close_stale():
     # ── Le BSI d'avant BRAIN-042 — ────────────────────────────────
     #
     # Le premier cas est l'incident : l'etape 7 de session-orchestrator d'avant
-    # brain#84, recopiee. Un depot git (l'outil ne relit que les fichiers
+    # la correction, recopiee. Un depot git (l'outil ne relit que les fichiers
     # suivis), sans `profil/` : un fork n'en a pas toujours, ce n'est pas rouge.
     with tempfile.TemporaryDirectory(prefix="temoin-bsi-v1-") as tmp:
         base = brain_jetable(Path(tmp))
@@ -1227,13 +1248,13 @@ def cmd_close_stale():
                      cloture("- ✅ ~~**[MY" "-68] x**~~\n  texte\n\n## [MY" "-68] la suite\n\nrien de clos\n"), 0)
             garantie("clôture / reprise close sans rapport",
                      cloture("### [MY" "-54] x\n\n" + rapport + "\n### [MY" "-54] suite — ✅ soldé\n\ntexte\n"), 1)
-            # La forme : « mesuré sur le runner (…) : » — le rapport de BS-32, complet, que le
+            # La forme : « mesuré sur le runner (…) : » — le rapport de AB-32, complet, que le
             # contrôle comptait « sans rapport » faute de la chaîne `mesuré :`. Quelques mots
             # entre le champ et ses deux-points passent ; un champ absent rougit toujours.
-            bs32 = ("> **Clôture** — mesuré sur le runner (PR jetable #83, fermée) : la CI passait (✅) → rouge (❌)"
+            rapport = ("> **Clôture** — mesuré sur le runner (PR jetable #83, fermée) : la CI passait (✅) → rouge (❌)"
                     " · tenu par : l'étape de la CI\n")
             garantie("clôture / « mesuré sur … : » est un rapport",
-                     cloture("### [MY" "-158] x — ✅\n\n" + bs32), 0)
+                     cloture("### [MY" "-158] x — ✅\n\n" + rapport), 0)
             garantie("clôture / « tenu, ici, par : » n'est pas « tenu par » ⇒ rouge",
                      cloture("### [MY" "-158] x — ✅\n\n" + rapport.replace("tenu par :", "tenu, ici, par :")), 1)
             garantie("clôture / « tenu par la CI : » est un rapport",
@@ -1800,6 +1821,20 @@ def cmd_close_stale():
              0 if "injoignable" in _pourquoi(ConnectionRefusedError(111, "refused")) else 1, 0)
     garantie("abstention / une autre erreur se dit telle quelle, sans accuser le service",
              0 if _pourquoi(ValueError("syntaxe SQL")).startswith("ValueError : syntaxe SQL") else 1, 0)
+    # L'essai du contrat ne part pas : sauté chez un fork — qui porte un dossier `tools/` à lui —,
+    # lancé, donc rouge, si le dépôt du CORE le perd.
+    from core.tests import non_livre as _non_livre
+    with tempfile.TemporaryDirectory(prefix="temoin-non-livre-") as _d:
+        _r = Path(_d)
+        (_r / "tools").mkdir()
+        (_r / "core").mkdir()
+        garantie("core / l'essai du contrat se saute chez un fork",
+                 0 if _non_livre("test_contrat.py", _r) else 1, 0)
+        garantie("core / un autre essai perdu ne se saute pas",
+                 1 if _non_livre("test_bsi.py", _r) else 0, 0)
+        (_r / "tools" / "brain_doctor.py").write_text("")
+        garantie("core / l'essai du contrat perdu dans le dépôt du CORE ne se saute pas",
+                 1 if _non_livre("test_contrat.py", _r) else 0, 0)
     # Les autres garanties des jetons, écrites après celles de l'abstention :
     # même condition.
     if _outils_presents("jetons_en_service.py"):
@@ -1830,7 +1865,7 @@ def cmd_close_stale():
     # motifs sont construits à l'exécution : ce fichier ne doit pas les porter.
     if _outils_presents("marqueurs_distribuables.py"):
         renvoi = "MY" + "-2"
-        domaine = "demo." + "tetard" + "tek" + ".com"   # construit : ce fichier part au gabarit
+        chemin = "/home" + "/quelquun/x"                 # construit : ce fichier part au gabarit
         with tempfile.TemporaryDirectory(prefix="temoin-rendu-") as tmp:
             rendu = Path(tmp)
             (rendu / "agents").mkdir()
@@ -1845,10 +1880,15 @@ def cmd_close_stale():
             garantie("gabarit / un renvoi dans la phrase refuse", juge(), 1)
             (rendu / "agents" / "a.md").unlink()
             (rendu / "brain-engine").mkdir()
-            (rendu / "brain-engine" / "db.py").write_text(f"# voir https://{domaine}\n", encoding="utf-8")
-            garantie("gabarit / un domaine dans brain-engine refuse", juge(), 1)
+            (rendu / "brain-engine" / "db.py").write_text(f"# voir {chemin}\n", encoding="utf-8")
+            garantie("gabarit / un chemin machine dans brain-engine refuse", juge(), 1)
+            # Le domaine vient du contrôle lui-même : écrit ici, il partirait avec cet essai.
+            domaine = re.search(r"\+\\\.([a-z]+)\\\.com", (OUTILS / "marqueurs_distribuables.py").read_text())
+            (rendu / "brain-engine" / "db.py").write_text(
+                f"# voir https://demo.{domaine.group(1) if domaine else 'motif-absent'}.com\n", encoding="utf-8")
+            garantie("gabarit / un sous-domaine de l'instance refuse", juge(), 1)
             (rendu / "brain-engine" / "db.py").unlink()
-            (rendu / "brain-compose.yml").write_text(f"notes: {domaine}\n", encoding="utf-8")
+            (rendu / "brain-compose.yml").write_text(f"notes: {chemin}\n", encoding="utf-8")
             garantie("gabarit / une exclusion nommée reste exclue", juge(), 0)
             (rendu / "brain-compose.yml").unlink()
 
@@ -1867,6 +1907,35 @@ def cmd_close_stale():
             (rendu / "brain-engine" / "test_x.py").write_text("f('vie/Projet-Temoin.md')\n", encoding="utf-8")
             garantie("gabarit / un nom de l'instance refuse, casse comprise", juge_noms(), 1)
             garantie("gabarit / sans liste, les noms s'abstiennent", juge_noms(False), 0)
+            liste.write_text("# les noms\nprojet-temoin\n!mon-outil\n", encoding="utf-8")
+            (rendu / "brain-engine" / "test_x.py").write_text("une exception s'écrit !mon-outil\n", encoding="utf-8")
+            garantie("gabarit / une exception de la liste n'est pas un motif", juge_noms(), 0)
+
+            # Avec `--brain`, les noms viennent du module du brain : un projet absent de la liste
+            # rougit, et un brain sans aucun nom à dériver ne passe pas au vert.
+            faux = Path(ailleurs.name) / "brain"
+            (faux / "scripts" / "lib").mkdir(parents=True)
+            (faux / "scripts" / "sync-template.sh").write_text(
+                'mkdir -p "$2" && echo "comme dans derive-api" > "$2/x.md" && echo "aucun marqueur d\'instance"\n')
+            (faux / "marqueurs-instance.txt").write_text("projet-temoin\n", encoding="utf-8")
+
+            def juge_brain(module: str) -> int:
+                (faux / "scripts" / "lib" / "noms_instance.py").write_text(module, encoding="utf-8")
+                return subprocess.run([sys.executable, str(OUTILS / "marqueurs_distribuables.py"),
+                                       "--brain", str(faux)], capture_output=True).returncode
+            cherche = "def motifs(b): return 0\ndef fautes(l, m): return "
+            garantie("gabarit / un nom dérivé par le brain refuse", juge_brain(cherche + "'derive-api' in l\n"), 1)
+            garantie("gabarit / rien trouvé par le brain passe", juge_brain(cherche + "[]\n"), 0)
+            (faux / "scripts" / "sync-template.sh").write_text(
+                'mkdir -p "$2" && echo x > "$2/derive-api.md" && echo "aucun marqueur d\'instance"\n')
+            garantie("gabarit / un nom dans le NOM d'un fichier refuse", juge_brain(cherche + "'derive-api' in l\n"), 1)
+            (faux / "scripts" / "sync-template.sh").write_text(
+                'mkdir -p "$2" && echo x > "$2/x.md" && echo "aucun marqueur d\'instance" && exit 1\n')
+            garantie("gabarit / une synchro qui refuse n'est pas un rendu propre", juge_brain(cherche + "[]\n"), 1)
+            (faux / "scripts" / "sync-template.sh").write_text(
+                'mkdir -p "$2" && echo x > "$2/x.md" && echo "aucun marqueur d\'instance"\n')
+            garantie("gabarit / des noms qu'on ne peut pas dériver refusent",
+                     juge_brain("def motifs(b): raise RuntimeError('aucune fiche')\n"), 1)
             (rendu / "brain-engine" / "test_x.py").unlink()
             (rendu / "LICENSE.md").write_text("Copyright projet-temoin\n", encoding="utf-8")
             garantie("gabarit / LICENSE.md reste exclu des noms", juge_noms(), 0)
@@ -2119,6 +2188,57 @@ def cmd_close_stale():
         garantie("rattachement / sans crontab, il juge encore",
                  r.returncode if "Traceback" not in r.stderr else 99, 0)
 
+    # ── Le rattachement connaît les verbes — ─────────────────────────
+    #
+    # Un script que seul `brain <verbe>` lance n'est appelé par aucun fichier du
+    # corpus : l'aiguillage `scripts/brain` n'a pas de suffixe, et la déclaration
+    # d'instance est un `.yml` hors des zones. Il était « orphelin » — et le doctor
+    # rougissait sur un verbe. La déclaration se lit par la bibliothèque de la
+    # commande (`commandes_instance.py`), copiée du vrai brain : sans elle, la
+    # section s'abstient en le disant.
+    lib_verbes = VRAI_BRAIN / "scripts" / "lib" / "commandes_instance.py"
+    if lib_verbes.is_file():
+        par_instance = "declare-par-" + "l-instance.sh"
+        par_aiguillage = "lance-par-" + "l-aiguillage.py"
+        with tempfile.TemporaryDirectory(prefix="temoin-verbes-") as tmp:
+            base = Path(tmp)
+            (base / "scripts" / "lib").mkdir(parents=True)
+            (base / "agents").mkdir()
+            (base / "instance").mkdir()
+            (base / "scripts" / "lib" / "commandes_instance.py").write_bytes(lib_verbes.read_bytes())
+            (base / "scripts" / par_instance).write_text("#!/bin/bash\necho x\n")
+            (base / "instance" / "commandes.yml").write_text(
+                f"verbes:\n  essai:\n    script: scripts/{par_instance}\n    aide: \"un essai\"\n")
+
+            def liste(cat: str) -> str:
+                return subprocess.run([sys.executable, str(OUTILS / "rattachement_scripts.py"),
+                                       "--brain", str(base), "--liste", cat],
+                                      capture_output=True, text=True).stdout
+
+            garantie("rattachement / un verbe d'instance n'est pas un orphelin",
+                     joue("rattachement_scripts.py", base), 0)
+            garantie("rattachement / il se range parmi les verbes",
+                     0 if par_instance in liste("verbe") else 1, 0)
+            (base / "scripts" / par_aiguillage).write_text("print('x')\n")
+            (base / "scripts" / "brain").write_text(
+                '#!/usr/bin/env bash\n_ici="$(dirname "$0")"\ncase "$1" in\n'
+                f'  essai2) shift; exec python3 "$_ici/{par_aiguillage}" "$@" ;;\nesac\n')
+            garantie("rattachement / un verbe de l'aiguillage est un verbe",
+                     0 if par_aiguillage in liste("verbe") else 1, 0)
+            # Le verbe passe d'abord : un agent qui l'appelle aussi n'en refait pas
+            # un « candidat sous-commande » — il en a déjà une.
+            (base / "agents" / "forgeron.md").write_text(
+                f"Lancer :\n\n    python3 scripts/{par_aiguillage}\n")
+            garantie("rattachement / un verbe qu'un agent appelle reste un verbe",
+                     0 if par_aiguillage in liste("verbe") else 1, 0)
+            # Une déclaration illisible ne déclare rien : le script redevient
+            # orphelin, et le contrôle le dit — il ne se tait pas.
+            (base / "instance" / "commandes.yml").write_text("verbes: [illisible\n")
+            garantie("rattachement / une déclaration illisible ne blanchit rien",
+                     joue("rattachement_scripts.py", base), 1)
+    else:
+        print("  ⏭  rattachement / verbe — commandes_instance.py absent du brain donné")
+
     # ── Le TTL des claims suit leur type — ──────────────────────────
     #
     # Une base SQLite jetable, le vrai `db.py` dirigé vers elle, les VRAIS
@@ -2324,6 +2444,20 @@ def cmd_close_stale():
                 garantie("vue / noyau/ lui-même ouvert", joue("vue_juste.py", b), 1)
                 for p in [noyau, *noyau.rglob("*")]:
                     p.chmod(p.stat().st_mode | 0o200)
+                # Le même replica, servi par le paquet : `noyau/` est un lien vers le programme
+                # marqué. Ouvert, c'est voulu — pipx doit pouvoir le remplacer.
+                prog = b / "programme"
+                prog.mkdir()
+                noyau.rename(prog / "noyau")
+                noyau.symlink_to(prog / "noyau")
+                with (b / ".git" / "info" / "exclude").open("a", encoding="utf-8") as f:
+                    f.write("/noyau\n")               # ce que `brain vue --relier` tait à git
+                garantie("vue / un lien vers un programme sans la marque se juge", joue("vue_juste.py", b), 1)
+                (prog / ".cortex-programme").touch()
+                garantie("vue / servi par le paquet, le noyau n'a pas de verrou", joue("vue_juste.py", b), 0)
+                noyau.unlink()
+                (prog / "noyau").rename(noyau)
+                shutil.rmtree(prog)
             shutil.rmtree(b / "noyau")
             garantie("vue / un brain à plat s'abstient", joue("vue_juste.py", b), 0)
 

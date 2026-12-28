@@ -17,7 +17,7 @@ ordre: 3
 **Le noyau — ce qui fait le brain.** Il est le même dans chaque fork.
 
 - `KERNEL.md`, `brain-constitution.md` — les règles
-- `brain-compose.yml` — la configuration du programme (version 3.6.8, kerneluser, postures)
+- `brain-compose.yml` — la configuration du programme (version 3.8.2, kerneluser, postures)
 - `noyau/agents/` — les 58 agents, lus par la vue `agents/`
 - `contexts/` — un manifest par type de session
 - `scripts/` — les outils : claims, base, synchronisation, installation
@@ -66,7 +66,7 @@ est dans **Démarrer**, « Par le paquet — sans fork ».
 
 Tout ce qui est structuré — claims, décisions, catalogue des agents, index de
 recherche — vit dans **Dolt**, une base SQL versionnée comme git :
-19 tables et 5 vues. Le narratif reste en Markdown.
+38 tables et 5 vues. Le narratif reste en Markdown.
 
 La base écoute sur `127.0.0.1` seulement : elle n'est jamais exposée. Le
 détail est sur la page **Données**.

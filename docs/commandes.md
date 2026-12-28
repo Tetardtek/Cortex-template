@@ -49,14 +49,39 @@ l'aide apparaît ici à la génération suivante.
 | `brain sessions --rattacher` | reprendre le claim d'une identité remplacée |
 | `brain sessions --discret` | avec --orphelines ou --prolonger : rien s'il n'y a rien |
 | `brain signaux` | ce qui m'attend, ici et chez les peers — rien ne bouge |
+| `brain signaux --ici` | ce qui m'attend sur cette machine seulement — aucun peer n'est joint (va aussi avec --pour) |
 | `brain signaux --pour <dest>` | la boîte d'un autre destinataire (une instance, une session) |
 | `brain signaux --envoyes` | les 20 derniers signaux émis d'ici, et leur état |
-| `brain signaux --envoyer <dest> --type T --message M [--projet P]` | émettre un signal |
+| `brain signaux --nouveaux` | ce que cette session n'a pas encore vu, en entier — les note « vus » |
+| `brain signaux --envoyer <dest> --type T --message M [--projet P] [--corrige <sig_id>]` | émettre un signal, ou en corriger un déjà parti |
+| `brain signaux --en-cours <sig_id> [--lien L]` | le dire pris, avec la fiche ou la PR qui le traite — l'émetteur le voit |
 | `brain signaux --accuser <sig_id>` | une fois traité — jamais d'office |
+| `brain signaux --guetter [--continu]` | attendre un signal nouveau pour cette session et l'annoncer — en tâche de fond, il la réveille |
+| `brain demande --commande "<cmd>" --dossier D --pourquoi "<…>"` | demander à l'owner de la lancer, d'un clic |
+| `brain question --depuis <fichier.yml>` | poser à l'owner 1 à 6 questions sans se bloquer ; sans argument : les lister |
+| `brain file` | la file de tâches, par machine, et ce qui est proposé — rien ne bouge |
+| `brain file --ajouter "<titre>" --chantier C [--prendre]` | une entrée en bas de sa machine ; --prendre : la tienne, prise d'un geste — toute session à claim ouvert, dans son chantier |
+| `brain file --suivant <machine>` | prendre la suivante pour cette machine — une lourde attend s'il n'y a pas de place |
+| `brain file --finir <id> --lien L` | la dire faite, avec sa trace (une PR dépôt#n, une fiche) — celui de l’entrée suffit |
+| `brain file --proposer ordre\|bascule\|retrait` | proposer à l'owner (les autres options : brain file --help) |
+| `brain file --inviter <id> --claim <sess>` | inviter une session sur une entrée que tu tiens : elle accepte (--accepter-invitation) ou décline — rien n'est confié avant |
+| `brain owner file\|garde\|question …` | l'owner se déclare, pour cette commande seulement : elle porte sa marque (une session est refusée) |
+| `brain charge` | la charge de cette machine en une ligne (pression mémoire, compilations, oomd) — rien ne bouge |
+| `brain charge --reseau` | toutes les machines, par le moteur |
+| `brain cible [--claim C]` | le dossier de compilation de ce claim, créé : CARGO_TARGET_DIR=$(brain cible) |
+| `brain cible --claim C --reprendre A` | reprendre le dossier du claim fermé A (renommé, cache chaud) |
+| `brain garde [<chemin> --pourquoi "…" [--jours N] \| --lever <chemin>]` | garder un dossier : jamais « pourrait partir » |
 | `brain etat` | l'instant : les sessions ouvertes ici, les verrous, les signaux — rien ne bouge |
 | `brain etat --verrous` | les verrous seulement |
-| `brain schema` | la base suit-elle le schéma ? ce qu'une version a retiré — rien ne bouge |
+| `brain schema` | la base suit-elle le schéma ? ce qui partirait, ce qui manque — rien ne bouge |
 | `brain schema --appliquer` | retirer ces tables ; refusé tout entier si une seule porte des lignes |
+| `brain schema --creer <table>` | créer dans la base UNE table que le schéma déclare — à blanc ; --appliquer --empreinte <e> : l'owner |
+| `brain schema --completer` | tout ce qui manque à la base, tables et colonnes, et son empreinte — rien ne bouge |
+| `brain schema --completer --appliquer --empreinte <e>` | le lui donner — l'owner, dans son terminal |
+| `brain chercher "question"` | la recherche sémantique : les résultats, lisibles |
+| `brain chercher --chemins "q"` | les fichiers seulement, par pertinence |
+| `brain chercher --extraits "q"` | les passages, compacts (--complet : entiers) |
+| `brain chercher --boot` | les requêtes du boot (helloWorld les lance) |
 | `brain aligne` | reprendre le tronc, le noyau verrouillé compris |
 | `brain briefing [--projet P]` | le briefing du boot, calculé (helloWorld le lance) |
 | `brain briefing --fiches P` | seulement les prochaines fiches d'un projet |
@@ -79,6 +104,24 @@ l'aide apparaît ici à la génération suivante.
   noyau et de l'instance : [Architecture](architecture.md).
 - **`brain migrer`** fait passer un brain cloné par git au paquet, une fois.
   `--a-blanc` d'abord.
+
+## Tes propres verbes
+
+La table ci-dessus est celle du programme. Ton brain peut avoir les siens : un
+script à toi devient un verbe en se déclarant dans `instance/commandes.yml`.
+
+```yaml
+verbes:
+  sauvegarder:
+    script: instance/commandes/sauvegarder.sh   # relatif au dossier du brain
+    aide: "copie mes notes sur le disque externe"
+```
+
+- `brain <ton-verbe>` le lance (ici, `sauvegarder`), avec tes arguments ; son
+  code de sortie est le sien. `.py` passe par le python du brain, le reste par `bash`.
+- `brain --help` les montre à part, sous « Les verbes de cette instance ».
+- Un verbe du programme ne se reprend pas : la déclaration est ignorée, et
+  l'aide le dit. Un script absent se dit, il ne se lance pas.
 
 ## La langue des commandes
 
